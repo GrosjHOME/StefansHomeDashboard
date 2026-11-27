@@ -2220,10 +2220,16 @@ var GLUT_SPRUNG_K=30, GLUT_ABKLING_K=15, GLUT_MAX_MIN=5;
 // Brennt das Feuer gerade? Zustand ueber die neuesten Eintraege: Beginn bei Abgas - Kessel > 30 K,
 // Ende unter 20 K (wie die Brennphasen); beim ersten Eintrag gilt "brennt", wenn schon > 20 K.
 // Lesefehler der Fuehler werden uebergangen. Sonst: nur noch Glut (Gluterhaltung).
-function heizBrenntJetzt(f){ var an=null;
+// Wie die Brennphasen (v2): nach dem Ende des Abgas-Hochplateaus (mehr als HEIZ_FEUER_AUS_K unter der Spitze) brennt es nicht mehr,
+// auch wenn das Abgas noch ueber Kessel + 20 K liegt; steigt es danach wieder (neues Feuer), brennt es wieder.
+function heizBrenntJetzt(f){ var an=null, pk=null, tal=null, aLetzt=null;
   f.forEach(function(x){ var k=num(x.field1), a=num(x.field8); if(k===null||a===null||!kesselOk(k)||!abgasOk(a)) return;
-    var d=a-k; if(an===null) an=d>20; else if(!an && d>30) an=true; else if(an && d<20) an=false; });
-  return an===true; }
+    var d=a-k; aLetzt=a;
+    if(an===null){ an=d>20; pk=a; tal=null; }
+    else if(!an){ if(d>30){ an=true; pk=a; tal=null; } }
+    else if(d<20) an=false;
+    else { if(tal===null){ if(a>pk) pk=a; if(a<=pk-HEIZ_NEU_FALL_K) tal=a; } else { if(a<tal) tal=a; if(a>=tal+HEIZ_NEU_STEIG_K){ pk=a; tal=null; } } } });
+  return an===true && tal===null && aLetzt>=pk-HEIZ_FEUER_AUS_K; }
 // Symbol fuer die Heizung: Flamme = Feuer brennt, gluehende Kohle = nur noch Glut. ALT/KALT: keine aktuellen
 // Daten (Heizung sendet nicht, z. B. Sommer) - Kohle ausgegraut.
 var FEUER_EMOJI='🔥';
@@ -2233,19 +2239,40 @@ var GLUT_SVG='<svg viewBox="0 0 24 24" width="1.2em" height="1.2em" style="verti
   '<path d="M6.5 13.5 L8.5 8.5 L13.5 7 L16.5 10.5 L14 13 Z" fill="#403632" stroke="#ffb347" stroke-width="1.1" stroke-linejoin="round"/>'+
   '<path d="M5.5 18 L8.5 17 M12.5 18 L16 19 M10 10.5 L12.5 9.2" stroke="#ffd24a" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>';
 function feuerSymbolHtml(brennt, aktuell){ return brennt ? FEUER_EMOJI : '<span style="'+(aktuell?'':'filter:grayscale(1);opacity:.55;')+'">'+GLUT_SVG+'</span>'; }
+// Brennphasen v2 (11/2026). Beginn wie bisher bei Abgas - Kessel > 30 K. Neu:
+//  - Ende des FEUERS (be) = Ende des Abgas-Hochplateaus: letzter Wert hoechstens HEIZ_FEUER_AUS_K unter der Spitze des Zyklus
+//    (eine Doppelspitze bleibt ein Feuer). Die Brennzeit (min) laeuft nur bis dahin - das Auskuehlen des Abgases danach brennt nicht.
+//    Vorher zaehlte sie bis Abgas - Kessel < 20 K und damit das ganze Auskuehlen mit.
+//  - Neuer Zyklus ohne Abkuehlen unter 20 K: Bei Kaelte startet die Heizung neu, bevor das Abgas so weit gefallen ist (Abgas bleibt
+//    um 100 °C, Kessel um 66 °C) - die alte Regel hielt dann stundenlang EINE Phase (Brennzeit ~ Dauer, Auslastung 98 %). Ist das
+//    Abgas um mindestens HEIZ_NEU_FALL_K unter die Spitze gefallen und steigt danach wieder um HEIZ_NEU_STEIG_K ueber das Tal,
+//    beginnt am Tal ein neuer Zyklus.
+//  - Zaehlung Heizzyklus/Glutstoss wie bisher ueber die Dauer Beginn bis Phasenende (e): ab 5 min Heizzyklus.
+var HEIZ_FEUER_AUS_K=15, HEIZ_NEU_FALL_K=40, HEIZ_NEU_STEIG_K=30;
+// Tageswerte mit der alten Zaehlung (hz_tag3_, hz_split3_, Liste hz_bilanz) passen nicht mehr: einmal aus dem Browser entfernen.
+// Die laufende Saison holt die Ansicht neu (v4), fruehere Saisons laedt der Knopf "Saison ... laden" bei Bedarf wieder.
+(function(){ try{ var weg=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(/^hz_tag3_|^hz_split3_/.test(k) || k==="hz_bilanz") weg.push(k); }
+  weg.forEach(function(k){ localStorage.removeItem(k); }); }catch(e){} })();
 function heizPhasen(ff){
   if(heizPhasen._ff===ff) return heizPhasen._p;   // dieselben Feeds fuer mehrere KPIs nur einmal rechnen
-  var out=[], an=null, maxD=0, lastT=null, v=[];
+  var out=[], cur=null, lastT=null, v=[];
+  var zu=function(c, e){ out.push({s:c.s, e:e, max:c.max, aus:c.aus}); };
   ff.forEach(function(x){ var t=Date.parse(x.created_at), a=num(x.field8), k=num(x.field1);
     if(a===null || k===null || a>400 || a<-100 || k<=0 || !kesselOk(k)) return;   // Lesefehler (0.0, -127) und Spitzen ignorieren
     v.push({t:t, a:a});
     var d=a-k;
-    if(an===null){ if(d>30){ an=t; maxD=d; } }
-    else { if(d>maxD) maxD=d; if(d<20){ out.push({s:an, e:t, max:maxD}); an=null; } }
+    if(cur===null){ if(d>30) cur={s:t, max:d, pk:a, aus:t, tal:null}; }
+    else {
+      if(d>cur.max) cur.max=d;
+      if(cur.tal===null){ if(a>cur.pk) cur.pk=a; if(a>=cur.pk-HEIZ_FEUER_AUS_K) cur.aus=t; if(a<=cur.pk-HEIZ_NEU_FALL_K) cur.tal={t:t, a:a}; }
+      else if(a<cur.tal.a) cur.tal={t:t, a:a};
+      if(cur.tal && a>=cur.tal.a+HEIZ_NEU_STEIG_K && d>30){ zu(cur, cur.tal.t); cur={s:cur.tal.t, max:d, pk:a, aus:t, tal:null}; }   // neues Feuer ab dem Tal
+      else if(d<20){ zu(cur, t); cur=null; } }
     lastT=t; });
-  if(an!==null) out.push({s:an, e:lastT, max:maxD});
+  if(cur!==null) zu(cur, lastT);
   var ph=out.filter(function(x){ return x.e-x.s>=60000 && x.max>=45; })
-    .map(function(x){ return {s:x.s, e:x.e, min:(x.e-x.s)/60000, voll:(x.e-x.s)>=300000}; });
+    .map(function(x){ var voll=(x.e-x.s)>=300000, be=voll ? Math.max(x.s, x.aus) : x.e;   // Glutstoss: kurz, ganz als Brennzeit
+      return {s:x.s, e:x.e, be:be, aus:x.aus, min:(be-x.s)/60000, voll:voll}; });
   // Glutstoesse ueber den Abgas-Sprung (siehe oben)
   var sperre=0, sprung=[];
   for(var i=2;i<v.length;i++){ var p=v[i]; if(p.t<sperre) continue;
@@ -2254,24 +2281,19 @@ function heizPhasen(ff){
     if(ph.some(function(o){ return p.t>=o.s-2*60000 && p.t<=o.e+2*60000; })) continue;   // gehoert zu einer Brennphase
     var ende=null; for(var j=i+1;j<v.length && v[j].t-p.t<=GLUT_MAX_MIN*60000;j++){ if(v[j].a<=base+GLUT_ABKLING_K){ ende=v[j].t; break; } }
     if(ende===null) continue;                                                // faellt nicht rasch ab (Vollzyklus oder noch im Gang)
-    sprung.push({s:p.t, e:ende, min:(ende-p.t)/60000, voll:false}); sperre=ende; }
+    sprung.push({s:p.t, e:ende, be:ende, min:(ende-p.t)/60000, voll:false}); sperre=ende; }
   var r=ph.concat(sprung);
   heizPhasen._ff=ff; heizPhasen._p=r; return r;
 }
 function heizVoll(ff){ return heizPhasen(ff).filter(function(p){ return p.voll; }); }
 // Pausen zwischen zwei Feuern: [{aus, start, min}] - aus = Ende des Abgas-Hochplateaus eines Heizzyklus (letzter Wert hoechstens
 // HEIZ_FEUER_AUS_K unter der Spitze), start = Beginn des naechsten Heizzyklus. Ohne den Zyklus, der beim ersten gueltigen Messwert
-// schon laeuft (dessen Spitze kann vor dem Zeitraum liegen). Lesefehler wie in heizPhasen uebergangen.
-var HEIZ_FEUER_AUS_K=15;
+// schon laeuft (dessen Spitze kann vor dem Zeitraum liegen). Feuer aus = be der Brennphase (siehe heizPhasen).
 function heizPausen(ff){
-  var pts=[]; ff.forEach(function(x){ var a=num(x.field8), k=num(x.field1);
-    if(a===null || k===null || a>400 || a<-100 || k<=0 || !kesselOk(k)) return; pts.push({t:Date.parse(x.created_at), a:a}); });
-  if(!pts.length) return [];
-  var v=heizVoll(ff).filter(function(p){ return p.s!==pts[0].t; }).sort(function(a,b){ return a.s-b.s; }), out=[];
-  for(var i=0;i<v.length-1;i++){ var z=v[i], mx=-Infinity, aus=null;
-    pts.forEach(function(q){ if(q.t>=z.s && q.t<=z.e && q.a>mx) mx=q.a; });
-    pts.forEach(function(q){ if(q.t>=z.s && q.t<=z.e && q.a>=mx-HEIZ_FEUER_AUS_K) aus=q.t; });
-    if(aus!==null && v[i+1].s>aus) out.push({aus:aus, start:v[i+1].s, min:(v[i+1].s-aus)/60000}); }
+  var t0=null; ff.some(function(x){ var a=num(x.field8), k=num(x.field1); if(a===null || k===null || a>400 || a<-100 || k<=0 || !kesselOk(k)) return false; t0=Date.parse(x.created_at); return true; });
+  if(t0===null) return [];
+  var v=heizVoll(ff).filter(function(p){ return p.s!==t0; }).sort(function(a,b){ return a.s-b.s; }), out=[];
+  for(var i=0;i<v.length-1;i++){ var aus=v[i].be; if(v[i+1].s>aus) out.push({aus:aus, start:v[i+1].s, min:(v[i+1].s-aus)/60000}); }
   return out; }
 
 /* ================= Asche-Prognose (Heizung) =================
@@ -2279,7 +2301,7 @@ function heizPausen(ff){
    deren Menge folgt der Brennzeit (heizPhasen) - die Laufzeit der Schnitzel-Austragung (field6: 0.4/0.7/1 =
    Austragung laeuft; Fuellmodus hat wenig Einfluss) wird als zweites Mass mitgefuehrt.
    - Je Tag werden Brennzeit, Austragung und Heizzyklen einmal gerechnet und im Browser gecacht
-     (hz_tag3_YYYY-MM-DD; abgeschlossene Tage aendern sich nicht), nur der heutige Tag wird neu geholt.
+     (hz_tag4_YYYY-MM-DD; abgeschlossene Tage aendern sich nicht), nur der heutige Tag wird neu geholt.
    - Saisonstart = erster Tag ab 1. September mit >= 30 min Brennzeit (gecacht als hz_saison_<Jahr>).
    - Kapazitaet der Box = Brennzeit zwischen zwei Leerungen (Median aller Intervalle, angezeigt als "Brennzeit pro Leerung"; das erste Intervall
      beginnt am Saisonstart, die Box war dort leer). Die Uhrzeit der Leerung teilt den Leerungstag: davor alter, danach neues Intervall.
@@ -2324,7 +2346,7 @@ ASCHE.tage=function(vonYmd, bisYmd, mitGlut){ var key=vonYmd+"|"+bisYmd+"|"+mitG
   var weg=function(){ delete ASCHE._lauf[key]; }; p.then(weg, weg); return p; };
 ASCHE._tage=function(vonYmd, bisYmd, mitGlut){ var heute=ymdLocal(new Date()), vorgestern=ymdLocal(new Date(Date.now()-2*864e5)), tage=[], fehlt=[];
   var ende=(bisYmd && bisYmd<heute) ? bisYmd : heute;
-  for(var k=vonYmd; k<=ende; k=ASCHE.folgetag(k)){ var c=k<heute?lsGet("hz_tag3_"+k):null, w=null;
+  for(var k=vonYmd; k<=ende; k=ASCHE.folgetag(k)){ var c=k<heute?lsGet("hz_tag4_"+k):null, w=null;
     if(c){ try{ w=JSON.parse(c); }catch(e){ w=null; } }
     if(w && mitGlut && w.glut===undefined) w=null;
     if(w && mitGlut==="asp" && w.asp===undefined) w=null;
@@ -2338,7 +2360,7 @@ ASCHE._tage=function(vonYmd, bisYmd, mitGlut){ var heute=ymdLocal(new Date()), v
         // Bereich mit Fehlerantwort (ThingSpeak-Aussetzer): Tage rechnen, aber nicht merken - sonst bliebe ein Loch fuer immer
         if(!r || r.luecke) for(var k=bereiche[i].von; k<=bereiche[i].bis; k=ASCHE.folgetag(k)) unsicher[k]=1; });
       tage.forEach(function(t){ if(t.w) return; t.w=ASCHE.tagWerte(proTag[t.ymd]||[]);
-        if(t.ymd<heute && !unsicher[t.ymd] && (t.w.n>0 || t.ymd<vorgestern)) lsSet("hz_tag3_"+t.ymd, JSON.stringify(t.w)); });   // leere Tage erst cachen, wenn sicher vorbei
+        if(t.ymd<heute && !unsicher[t.ymd] && (t.w.n>0 || t.ymd<vorgestern)) lsSet("hz_tag4_"+t.ymd, JSON.stringify(t.w)); });   // leere Tage erst cachen, wenn sicher vorbei
       return tage; }); };
 // Tagesmittel der Aussentemperatur (2 m): 14 Tage zurueck + 7 Tage Prognose -> {ymd: °C}
 ASCHE.temps=function(){ return j("https://api.open-meteo.com/v1/forecast?latitude="+PLANNER.LAT+"&longitude="+PLANNER.LON+"&daily=temperature_2m_mean&past_days=14&forecast_days=7&timezone=Europe%2FZurich")
@@ -2372,13 +2394,13 @@ ASCHE.leerungenTage=function(leer){ var proTag={}; leer.l.slice().sort().forEach
 // Einen Tag an der Uhrzeit der Leerung teilen: Brennzeit (min) und Austragung davor (vb/va) und danach (nb/na).
 // Die Brennphasen werden an der Schnittzeit abgeschnitten; so zaehlt der Rest des Leerungstags schon zum neuen Intervall.
 ASCHE.teilen=function(ff, ts){ var vb=0, nb=0, va=0, na=0;
-  heizPhasen(ff).forEach(function(p){ vb+=Math.max(0, Math.min(p.e,ts)-p.s)/60000; nb+=Math.max(0, p.e-Math.max(p.s,ts))/60000; });
+  heizPhasen(ff).forEach(function(p){ vb+=Math.max(0, Math.min(p.be,ts)-p.s)/60000; nb+=Math.max(0, p.be-Math.max(p.s,ts))/60000; });
   var fl=ASCHE.austrFlags(ff); ff.forEach(function(x,i){ if(fl[i]===1){ if(Date.parse(x.created_at)<=ts) va++; else na++; } });
   return {vb:Math.round(vb), nb:Math.round(nb), va:va, na:na}; };
-// Teilungen fuer alle Leerungstage holen ({ymd: {vb,nb,va,na}}); abgeschlossene Tage im Browser gecacht (hz_split3_<ms>),
+// Teilungen fuer alle Leerungstage holen ({ymd: {vb,nb,va,na}}); abgeschlossene Tage im Browser gecacht (hz_split4_<ms>),
 // der heutige Tag wird bei jedem Laden neu geholt. Fehlt ein Tag (Abruf fehlgeschlagen), zaehlt er ganz zum alten Intervall.
 ASCHE.teile=function(lt){ var heute=ymdLocal(new Date());
-  return Promise.all(lt.map(function(L){ var key="hz_split3_"+L.ts, c=L.ymd<heute?lsGet(key):null, w=null;
+  return Promise.all(lt.map(function(L){ var key="hz_split4_"+L.ts, c=L.ymd<heute?lsGet(key):null, w=null;
     if(c){ try{ w=JSON.parse(c); }catch(e){ w=null; } }
     if(w) return {ymd:L.ymd, w:w};
     var von=new Date(L.ymd+"T00:00:00").getTime(), bis=Math.min(new Date(ASCHE.folgetag(L.ymd)+"T00:00:00").getTime(), Date.now());
@@ -2530,7 +2552,7 @@ ASCHE.panel={
     return '<div class="panel"><h2><span id="vl-titel">'+ASCHE.VERLAUF[sel]+'</span> <span class="seg" id="vl-seg">'+
       ["asche|Asche","bunker|<span class=\"vl-lang\">Schnitzel-</span>Bunker","lager|Lager","saison|Saison"].map(function(x){ var p=x.split("|"); return '<button data-t="'+p[0]+'"'+(p[0]===sel?' class="active"':'')+'>'+p[1]+'</button>'; }).join("")+'</span></h2>'+
       '<div id="vl-asche"'+anz("asche")+'><div id="as-tab" class="tbl-wrap"></div>'+
-      '<details class="note as-info"><summary>Schätzung aus der Brennzeit – so wird gerechnet</summary>Schätzung aus der <b>Brennzeit</b> (Abgas − Kessel &gt; 30 K, wie die Heizzyklen): Die Aschemenge folgt den verbrannten Schnitzeln, '+
+      '<details class="note as-info"><summary>Schätzung aus der Brennzeit – so wird gerechnet</summary>Schätzung aus der <b>Brennzeit</b> (vom Beginn des Feuers – Abgas mehr als 30 K über Kessel – bis Feuer aus am Ende des Abgas-Hochplateaus; das Auskühlen danach zählt nicht, seit 26.11.2026): Die Aschemenge folgt den verbrannten Schnitzeln, '+
       'die <b>Austragung</b> (Laufzeit der Schnitzelförderung) läuft als zweites Mass mit. <b>Kapazität</b> (= 100 %) = Brennzeit zwischen zwei Leerungen, hochgerechnet auf 100 % aus dem <b>Füllstand beim Leeren</b> (Median aller Leerungen, angezeigt als «Brennzeit pro Leerung»; '+
       'leerst du bei 50 %, zählt die Brennzeit doppelt; das erste Intervall beginnt am Saisonstart = erster Tag ab 1. September mit Feuer, Box dort leer). <b>Prognose</b> bis die Box voll ist (100 %): Brennzeit je Heizgradtag der letzten '+
       '14 Tage × Heizgradtage aus der 7-Tage-Temperaturprognose (Aussentemperatur 2 m, Open-Meteo), danach deren Mittel. '+
@@ -2777,13 +2799,13 @@ SCHNITZEL.panel={
    Heizgradtag, Schnitzel (geschaetzt = Austragung x aktueller Verbrauch je h, dazu die eingetragenen Auffuellungen) und
    Asche-Leerungen. Die laufende Saison wird immer gerechnet (die Tage sind von der Aschebox meist schon im Browser gecacht),
    fruehere Saisons auf Knopfdruck: einmal alle Minutenwerte der Saison von ThingSpeak (monatsweise nacheinander), danach
-   liegen die Tageswerte im Browser (hz_tag3_..., Liste der geladenen Saisons in hz_bilanz). Zum fairen Vergleich steht die
+   liegen die Tageswerte im Browser (hz_tag4_..., Liste der geladenen Saisons in hz_bilanz2). Zum fairen Vergleich steht die
    Vorsaison zusaetzlich "bis zum gleichen Tag". Wenige Messungen je Tag (fruehere Winter teils 30-min-Intervall) -> "grob". */
 var SAISON={ AB:2015, _t:0, _d:{}, _laeuft:false };
 SAISON.aktuell=function(){ var d=new Date(); return d.getMonth()>=8 ? d.getFullYear() : d.getFullYear()-1; };
 SAISON.name=function(jahr){ return jahr+"/"+String(jahr+1).slice(2); };
 SAISON.bereich=function(jahr){ var heute=ymdLocal(new Date()), bis=(jahr+1)+"-05-31"; return {von:jahr+"-09-01", bis:bis<heute?bis:heute, fertig:bis<heute}; };
-SAISON.geladen=function(){ var a=[]; try{ a=JSON.parse(lsGet("hz_bilanz")||"[]"); }catch(e){} return a.filter(function(x){ return typeof x==="number" && x>=SAISON.AB && x<SAISON.aktuell(); }); };
+SAISON.geladen=function(){ var a=[]; try{ a=JSON.parse(lsGet("hz_bilanz2")||"[]"); }catch(e){} return a.filter(function(x){ return typeof x==="number" && x>=SAISON.AB && x<SAISON.aktuell(); }); };
 // gleicher Kalendertag ein Jahr frueher (29.2. -> 28.2.)
 SAISON.vorjahrTag=function(ymd){ var y=+ymd.slice(0,4)-1, md=ymd.slice(5); if(md==="02-29") md="02-28"; return y+"-"+md; };
 // Tagesmittel der Aussentemperatur einer Saison: Archiv (abgeschlossene Saisons im Browser gemerkt), die letzten Tage
@@ -2854,7 +2876,7 @@ SAISON.panel={
       if(!confirm("Saison "+SAISON.name(jahr)+" einmal von ThingSpeak laden? Das sind alle Minutenwerte (grösserer Download, besser im WLAN), danach im Browser gemerkt.")) return;
       SAISON._laeuft=true; b.style.display="none";
       var monat=function(ymd){ if(m){ m.textContent="lädt "+["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"][+ymd.slice(5,7)-1]+" "+ymd.slice(0,4)+" …"; m.style.color=""; } };
-      SAISON.holen(jahr, monat).then(function(){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0) a.push(jahr); lsSet("hz_bilanz", JSON.stringify(a)); if(m) m.textContent=""; })
+      SAISON.holen(jahr, monat).then(function(){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0) a.push(jahr); lsSet("hz_bilanz2", JSON.stringify(a)); if(m) m.textContent=""; })
         .catch(function(e){ console.error(e); if(m){ m.textContent="Nicht vollständig geladen – nochmals versuchen (fertige Monate sind gemerkt)."; m.style.color="var(--red)"; } })
         .then(function(){ SAISON._laeuft=false; SAISON.zeichnen(); }); }); },
   // nur wenn der Umschalter auf "Saison" steht (beim Umschalten nachgeholt) - spart die Abrufe, solange niemand hinschaut
@@ -2874,7 +2896,7 @@ SAISON.panel={
    - Linie (rechte Achse): Heizzyklen je Heizgradtag (20/12) - taktet die Heizung bei gleicher Kaelte oefter? Tage erst ab 2 HGT,
      Monate/Saisons ab 10 HGT (sonst null: zu wenig Kaelte fuer eine Aussage).
    Tageswerte aus ASCHE.tage mit Glutstoss-Zaehlung (im Browser gemerkt). Die laufende Saison holt die Ansicht selbst; fruehere
-   Saisons (ganze Minutenwerte, grosser Download) auf Knopfdruck - geladene Saisons stehen danach auch in der Saison-Bilanz (hz_bilanz). */
+   Saisons (ganze Minutenwerte, grosser Download) auf Knopfdruck - geladene Saisons stehen danach auch in der Saison-Bilanz (hz_bilanz2). */
 /* Programmversionen der Heizungssteuerung (Repo HeizungTiba, "Heizung Release note.txt"; massgebend ist das Datum dort =
    Stand auf der Steuerung). Nur Aenderungen, die das Brennverhalten betreffen koennen; reine Anzeige/Doku weggelassen.
    Bei einer neuen Version hier nachfuehren. */
@@ -2919,7 +2941,7 @@ ZYKLEN.MODI={tage:"Tage", monate:"Monate", saisons:"Saisons"};
 ZYKLEN.modus=function(){ var m=lsGet("zy_modus"); return ZYKLEN.MODI[m]?m:"tage"; };
 // Tage einer Saison ohne gemerkte Glutstoss-Zaehlung (abgeschlossene Tage) - so viel muesste geholt werden
 ZYKLEN.fehlend=function(jahr){ var b=SAISON.bereich(jahr), heute=ymdLocal(new Date()), n=0;
-  for(var y=b.von; y<=b.bis && y<heute; y=ASCHE.folgetag(y)){ var c=lsGet("hz_tag3_"+y), w=null; try{ w=c?JSON.parse(c):null; }catch(e){} if(!w || w.glut===undefined) n++; }
+  for(var y=b.von; y<=b.bis && y<heute; y=ASCHE.folgetag(y)){ var c=lsGet("hz_tag4_"+y), w=null; try{ w=c?JSON.parse(c):null; }catch(e){} if(!w || w.glut===undefined) n++; }
   return n; };
 // Tage einer Saison (monatsweise nacheinander, mit Glutstoessen) und deren Temperaturen
 ZYKLEN.saison=function(jahr, schritt){ var b=SAISON.bereich(jahr), monate=[], v=b.von, alle=[];
@@ -2972,10 +2994,10 @@ ZYKLEN.zeichnen=function(){ var el=document.getElementById("zy-chart"), nt=docum
   var lo=cur-1; while(ZYKLEN._d[lo]) lo--; knopf(lo>=SAISON.AB ? lo : null);
   if(nt) nt.textContent="Saison = 1. September bis 31. Mai. Balken: Ø je Tag, Linie: Heizzyklen je Heizgradtag, rot gestrichelt: Ø Aussentemperatur, violett: Programmversionen der Steuerung (Sommer zählt zur folgenden Saison, Details im Tooltip). Frühere Saisons lädt der Knopf einmal von ThingSpeak (grosser Download, besser im WLAN); danach stehen sie auch in der Saison-Bilanz.";
 };
-// eine Saison holen und zeichnen; fruehere werden in hz_bilanz gemerkt (auch fuer die Saison-Bilanz)
+// eine Saison holen und zeichnen; fruehere werden in hz_bilanz2 gemerkt (auch fuer die Saison-Bilanz)
 ZYKLEN.holen=function(jahr){ var msg=document.getElementById("zy-msg"); ZYKLEN._laeuft=true; ZYKLEN.zeichnen();
   return ZYKLEN.saison(jahr, function(ymd){ if(msg){ msg.textContent="lädt "+LADEN.KURZ[+ymd.slice(5,7)-1]+" "+ymd.slice(0,4)+" …"; msg.style.color=""; } })
-    .then(function(){ if(jahr<SAISON.aktuell()){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0){ a.push(jahr); lsSet("hz_bilanz", JSON.stringify(a)); } } if(msg) msg.textContent=""; })
+    .then(function(){ if(jahr<SAISON.aktuell()){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0){ a.push(jahr); lsSet("hz_bilanz2", JSON.stringify(a)); } } if(msg) msg.textContent=""; })
     .catch(function(e){ console.error(e); if(msg){ msg.textContent="Nicht vollständig geladen – nochmals versuchen (fertige Monate sind gemerkt)."; msg.style.color="var(--red)"; } })
     .then(function(){ ZYKLEN._laeuft=false; ZYKLEN.zeichnen(); }); };
 // was die gewaehlte Ansicht braucht, ohne Knopf holen: laufende Saison und Saisons, die schon (fast) ganz im Browser sind

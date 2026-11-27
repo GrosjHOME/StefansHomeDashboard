@@ -49,7 +49,7 @@ const SZ_TAGE_KEY = "schnitzel_tage", SZ_MAX_TAGE = 150, SZ_MAX_ABRUFE = 25;   /
 // Aschebox (wie ASCHE im Dashboard)
 const ASCHE_VORLAUF = 2;   // Tage: so frueh vor "Box voll" kommt die Mail
 const AS_PROGNOSE_KEY = "asche_prognose";   // fuer den HausBroker (Raspberry Pi): heizung.ts liefert sie im GET als "prognose"
-const AS_TAGE_VERSION = 1, AS_TAGE_KEY = "asche_tage", AS_MAX_TAGE = 150, AS_MAX_ABRUFE = 15;   // mit den Schnitzel-Abrufen je Lauf hoechstens ~40 Tage
+const AS_TAGE_VERSION = 2, AS_TAGE_KEY = "asche_tage", AS_MAX_TAGE = 150, AS_MAX_ABRUFE = 15;   // mit den Schnitzel-Abrufen je Lauf hoechstens ~40 Tage
 const GLUT_SPRUNG_K = 30, GLUT_ABKLING_K = 15, GLUT_MAX_MIN = 5;   // Glutstoss ueber den Abgas-Sprung (wie im Dashboard)
 // Hinweise sind keine Stoerungen der Anlage: eigener Betreff, eigene Liste in der Mail
 const HINWEISE: Record<string, string> = { asche: "🪣 Aschebox leeren", schnitzel: "🪵 Schnitzel-Bunker auffüllen", pumpeLeck: "💧 Pumpwerk prüfen (Leck-Verdacht)" };
@@ -210,24 +210,36 @@ async function schnitzelPruefen(heute: string): Promise<string | null | undefine
 }
 
 // ---- Aschebox ----
-// Brennphasen wie heizPhasen() im Dashboard: Beginn bei Abgas (field8) - Kessel oben (field1) > 30 K, Ende unter 20 K;
-// zaehlt ab 60 s Dauer und 45 K Spitze. Dazu Glutstoesse bei heissem Kessel ueber den Abgas-Sprung. Ergebnis in ms.
-// voll = Heizzyklus (ab 5 min), sonst Glutstoss (Gluterhaltung) - wie im Dashboard; der Waechter braucht nur s/e
-export function heizPhasen(ff: any[]): { s: number; e: number; voll: boolean }[] {
-  const out: { s: number; e: number; max: number }[] = [], v: { t: number; a: number }[] = [];
-  let an: number | null = null, maxD = 0, lastT: number | null = null;
+// Brennphasen v2 wie heizPhasen() im Dashboard (11/2026): Beginn bei Abgas (field8) - Kessel oben (field1) > 30 K; Ende des Feuers
+// (be) = Ende des Abgas-Hochplateaus (letzter Wert hoechstens HEIZ_FEUER_AUS_K unter der Spitze) - nur bis dahin zaehlt die Brennzeit.
+// Neuer Zyklus auch ohne Abkuehlen unter Kessel + 20 K: Abgas mindestens HEIZ_NEU_FALL_K unter die Spitze gefallen und danach wieder
+// HEIZ_NEU_STEIG_K ueber das Tal gestiegen (bei Kaelte startet die Heizung neu, bevor das Abgas so weit faellt). Zaehlt ab 60 s Dauer
+// und 45 K Spitze; voll = Heizzyklus (Beginn bis Phasenende ab 5 min), sonst Glutstoss. Dazu Glutstoesse ueber den Abgas-Sprung.
+const HEIZ_FEUER_AUS_K = 15, HEIZ_NEU_FALL_K = 40, HEIZ_NEU_STEIG_K = 30;
+export function heizPhasen(ff: any[]): { s: number; e: number; be: number; voll: boolean }[] {
+  const out: { s: number; e: number; max: number; aus: number }[] = [], v: { t: number; a: number }[] = [];
+  let cur: { s: number; max: number; pk: number; aus: number; tal: { t: number; a: number } | null } | null = null, lastT: number | null = null;
   for (const x of ff) {
     const t = Date.parse(x.created_at), a = parseFloat(x.field8), k = parseFloat(x.field1);
     if (!isFinite(a) || !isFinite(k) || a > 400 || a < -100 || k <= 0 || k >= 150) continue;   // Lesefehler (0.0, -127) und Spitzen
     v.push({ t, a });
     const d = a - k;
-    if (an === null) { if (d > 30) { an = t; maxD = d; } }
-    else { if (d > maxD) maxD = d; if (d < 20) { out.push({ s: an, e: t, max: maxD }); an = null; } }
+    if (cur === null) { if (d > 30) cur = { s: t, max: d, pk: a, aus: t, tal: null }; }
+    else {
+      if (d > cur.max) cur.max = d;
+      if (cur.tal === null) { if (a > cur.pk) cur.pk = a; if (a >= cur.pk - HEIZ_FEUER_AUS_K) cur.aus = t; if (a <= cur.pk - HEIZ_NEU_FALL_K) cur.tal = { t, a }; }
+      else if (a < cur.tal.a) cur.tal = { t, a };
+      if (cur.tal && a >= cur.tal.a + HEIZ_NEU_STEIG_K && d > 30) {   // neues Feuer ab dem Tal
+        out.push({ s: cur.s, e: cur.tal.t, max: cur.max, aus: cur.aus }); cur = { s: cur.tal.t, max: d, pk: a, aus: t, tal: null };
+      } else if (d < 20) { out.push({ s: cur.s, e: t, max: cur.max, aus: cur.aus }); cur = null; }
+    }
     lastT = t;
   }
-  if (an !== null && lastT !== null) out.push({ s: an, e: lastT, max: maxD });
-  const ph = out.filter((x) => x.e - x.s >= 60000 && x.max >= 45).map((x) => ({ s: x.s, e: x.e, voll: x.e - x.s >= 300000 }));
-  let sperre = 0; const sprung: { s: number; e: number; voll: boolean }[] = [];
+  if (cur !== null && lastT !== null) out.push({ s: cur.s, e: lastT, max: cur.max, aus: cur.aus });
+  const ph = out.filter((x) => x.e - x.s >= 60000 && x.max >= 45).map((x) => {
+    const voll = x.e - x.s >= 300000; return { s: x.s, e: x.e, be: voll ? Math.max(x.s, x.aus) : x.e, voll };   // Glutstoss: ganz als Brennzeit
+  });
+  let sperre = 0; const sprung: { s: number; e: number; be: number; voll: boolean }[] = [];
   for (let i = 2; i < v.length; i++) {
     const p = v[i]; if (p.t < sperre) continue;
     if (p.t - v[i - 2].t > 3.5 * 60000) continue;   // Messluecke
@@ -236,7 +248,7 @@ export function heizPhasen(ff: any[]): { s: number; e: number; voll: boolean }[]
     let ende: number | null = null;
     for (let j = i + 1; j < v.length && v[j].t - p.t <= GLUT_MAX_MIN * 60000; j++) { if (v[j].a <= base + GLUT_ABKLING_K) { ende = v[j].t; break; } }
     if (ende === null) continue;
-    sprung.push({ s: p.t, e: ende, voll: false }); sperre = ende;
+    sprung.push({ s: p.t, e: ende, be: ende, voll: false }); sperre = ende;
   }
   return ph.concat(sprung);
 }
@@ -246,10 +258,10 @@ async function brennTag(ymd: string, schnitte: number[]) {
   const teile: Record<string, { vb: number; nb: number }> = {};
   for (const ts of schnitte) {
     let vb = 0, nb = 0;
-    for (const p of ph) { vb += Math.max(0, Math.min(p.e, ts) - p.s) / 60000; nb += Math.max(0, p.e - Math.max(p.s, ts)) / 60000; }
+    for (const p of ph) { vb += Math.max(0, Math.min(p.be, ts) - p.s) / 60000; nb += Math.max(0, p.be - Math.max(p.s, ts)) / 60000; }
     if (ff.length) teile[ts] = { vb: Math.round(vb), nb: Math.round(nb) };   // ohne Daten: ganzer Tag zum alten Intervall
   }
-  return { min: Math.round(ph.reduce((s, p) => s + (p.e - p.s) / 60000, 0)), n: ff.length, teile };
+  return { min: Math.round(ph.reduce((s, p) => s + (p.be - p.s) / 60000, 0)), n: ff.length, teile };
 }
 // Ergebnis: Text = Box bald voll, null = in Ordnung (oder noch keine Leerung erfasst), undefined = (noch) nicht berechenbar
 async function aschePruefen(heute: string): Promise<string | null | undefined> {

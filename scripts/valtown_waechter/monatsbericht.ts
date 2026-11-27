@@ -106,9 +106,9 @@ export async function bericht(jahr: number, m0: number): Promise<{ subject: stri
     const f = await feedsBereich(KANAL.HEIZUNG, von, bis); if (!f.length) return null;
     const ph = heizPhasen(f), temps = await temperaturen().catch(() => ({} as Record<string, number>));
     let hg = 0, zt = 0, bt = 0; const jeTag: Record<string, { z: number; b: number }> = {};
-    for (const p of ph) { const y = lokal(p.s).datum; (jeTag[y] = jeTag[y] || { z: 0, b: 0 }); if (p.voll) jeTag[y].z++; jeTag[y].b += (p.e - p.s) / 60000; }
+    for (const p of ph) { const y = lokal(p.s).datum; (jeTag[y] = jeTag[y] || { z: 0, b: 0 }); if (p.voll) jeTag[y].z++; jeTag[y].b += (p.be - p.s) / 60000; }
     for (const y of tage) if (temps[y] != null) { hg += hgt(temps[y]); zt += jeTag[y]?.z ?? 0; bt += jeTag[y]?.b ?? 0; }
-    return { zyk: ph.filter((p) => p.voll).length, glut: ph.filter((p) => !p.voll).length, brenn: ph.reduce((s, p) => s + (p.e - p.s) / 60000, 0), hg, zt, bt }; });
+    return { zyk: ph.filter((p) => p.voll).length, glut: ph.filter((p) => !p.voll).length, brenn: ph.reduce((s, p) => s + (p.be - p.s) / 60000, 0), hg, zt, bt }; });
   if (hz && hz.brenn > 0) {
     z.push(`🔥 Heizung: ${zahl(hz.zyk)} Heizzyklen (Ø ${zahl(hz.zyk / tage.length, 1)} je Tag), ${zahl(hz.glut)} Gluterhaltung, Brennzeit ${zahl(hz.brenn / 60, 0)} h`);
     if (hz.hg >= 10) z.push(`   ${zahl(hz.hg)} Heizgradtage · ${zahl(hz.bt / hz.hg, 1)} min Brennzeit und ${zahl(hz.zt / hz.hg, 2)} Heizzyklen je Heizgradtag`);

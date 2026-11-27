@@ -9,8 +9,12 @@
 % Neustart der Heizung ~6 h lang durch den kalten Anlauf verfaelscht, fiel bei Dauerbetrieb gegen 0
 % und war bei Fuehler-Lesefehlern (0.0, -127) unbrauchbar.
 %
-% Brennt = Abgas - Kessel oben ueber 30 K (Beginn), bis es unter 20 K faellt (Ende) - dieselbe
-% Zaehlung wie "Heizzyklen" und "Brennzeit" im Dashboard. Zeitgewichtet: Jede Messung gilt bis zur
+% Brennt = wie "Brennzeit" im Dashboard (Brennphasen v2, 11/2026): Beginn bei Abgas - Kessel oben ueber
+% 30 K, Ende des Feuers am Ende des Abgas-Hochplateaus (letzter Wert hoechstens 15 K unter der Spitze des
+% Zyklus) - das Auskuehlen des Abgases danach zaehlt nicht mehr. Neuer Zyklus auch ohne Abkuehlen unter
+% Kessel + 20 K: Abgas mindestens 40 K unter die Spitze gefallen und danach wieder 30 K ueber das Tal
+% gestiegen (bei Kaelte; vorher lief dann eine Phase stundenlang durch, Auslastung ~98 %). Zaehlt ab 60 s
+% Dauer und 45 K Spitze; Phasen unter 5 min (Glutstoesse) ganz. Zeitgewichtet: Jede Messung gilt bis zur
 % naechsten, hoechstens 3 min; fehlende Daten zaehlen als "nicht gebrannt".
 %
 % ACHTUNG: Die Schluessel (API Keys) gehoeren NICHT ins Repo (oeffentlich!) - hier nur Platzhalter,
@@ -23,7 +27,10 @@ writeAPIKey    = '<WRITE_API_KEY_WALLBOX>';
 
 FENSTER_MIN = 360;     % Zeitfenster in Minuten (6 h, wie bisher 360 Punkte)
 START_K     = 30;      % Abgas - Kessel ueber 30 K: Brennphase beginnt
-ENDE_K      = 20;      % ... und endet unter 20 K
+ENDE_K      = 20;      % ... und endet spaetestens unter 20 K
+AUS_K       = 15;      % Feuer aus: Abgas mehr als 15 K unter der Spitze des Zyklus
+NEU_FALL_K  = 40;      % neuer Zyklus: Abgas mindestens 40 K unter die Spitze gefallen ...
+NEU_STEIG_K = 30;      % ... und wieder 30 K ueber das Tal gestiegen
 MAX_LUECKE_S = 180;    % laengste Zeit, die eine Messung gilt
 
 %% Daten lesen: Zeitfenster statt "letzte 360 Eintraege" (die konnten Tage/Monate zurueckreichen)
@@ -39,16 +46,48 @@ else
     ok = ~isnan(kessel) & ~isnan(abgas) & kessel > 0 & kessel < 150 & abgas > -100 & abgas < 400;
     kessel = kessel(ok);  abgas = abgas(ok);  ts = ts(ok);
 
-    brennt = false(size(kessel));
-    an = false;
-    for i = 1:numel(kessel)
-        d = abgas(i) - kessel(i);
-        if ~an && d > START_K
-            an = true;
-        elseif an && d < ENDE_K
-            an = false;
+    n = numel(kessel);
+    phasen = zeros(0, 4);                 % je Phase: [Beginn, Ende, Feuer aus, groesstes Abgas - Kessel] (Indizes)
+    an = false; s = 0; pk = 0; aus = 0; tal = 0; talA = 0; maxD = 0;
+    for i = 1:n
+        a = abgas(i); d = a - kessel(i);
+        if ~an
+            if d > START_K
+                an = true; s = i; pk = a; aus = i; tal = 0; maxD = d;
+            end
+        else
+            maxD = max(maxD, d);
+            if tal == 0
+                if a > pk, pk = a; end
+                if a >= pk - AUS_K, aus = i; end
+                if a <= pk - NEU_FALL_K, tal = i; talA = a; end
+            elseif a < talA
+                tal = i; talA = a;
+            end
+            if tal > 0 && a >= talA + NEU_STEIG_K && d > START_K      % neues Feuer ab dem Tal
+                phasen(end+1, :) = [s tal aus maxD]; %#ok<AGROW>
+                s = tal; pk = a; aus = i; tal = 0; maxD = d;
+            elseif d < ENDE_K
+                phasen(end+1, :) = [s i aus maxD]; %#ok<AGROW>
+                an = false;
+            end
         end
-        brennt(i) = an;
+    end
+    if an
+        phasen(end+1, :) = [s n aus maxD];
+    end
+    brennt = false(n, 1);                 % Messung i zaehlt fuer die Zeit bis zur naechsten Messung
+    for p = 1:size(phasen, 1)
+        ps = phasen(p, 1); pe = phasen(p, 2); pa = phasen(p, 3);
+        span = seconds(ts(pe) - ts(ps));
+        if span >= 60 && phasen(p, 4) >= 45
+            if span >= 300
+                bis = max(ps, pa - 1);        % Heizzyklus: bis Feuer aus
+            else
+                bis = max(ps, pe - 1);        % Glutstoss: ganz
+            end
+            brennt(ps:bis) = true;
+        end
     end
 
     if numel(kessel) < 2
