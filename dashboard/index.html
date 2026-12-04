@@ -92,6 +92,9 @@
   .btn{cursor:pointer; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:8px; padding:7px 12px; font-size:.85rem; font-weight:600;}
   .btn:hover{border-color:var(--green);}
   #info-msg{font-size:.82rem; color:var(--muted);}
+  /* Pi-Webseite (HausBroker) im Fenster: der Rahmen fuellt das breite Fenster */
+  .dlg.doku .pi-frame{flex:1 1 auto; width:100%; height:calc(100vh - 110px); height:calc(100dvh - 110px); border:0; background:var(--card);}
+  .dlg-head .btn{text-decoration:none; margin-left:auto;}
 
   .wrap{max-width:1100px; margin:0 auto; padding:16px 16px 30px;}
   .view-head{display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
@@ -346,7 +349,7 @@
         <dt>Android-Widget</dt><dd><a href="https://github.com/GrosjHOME/StefansHomeDashboard/releases/download/widget-latest/Zuhause-Widget.apk">Zuhause-Widget.apk herunterladen</a></dd>
         <dt>Quelltext</dt><dd><a href="https://github.com/GrosjHOME/StefansHomeDashboard" target="_blank" rel="noopener">GitHub · GrosjHOME/StefansHomeDashboard</a></dd>
       </dl>
-      <div class="dlg-btns"><button id="info-check" class="btn">Nach Updates suchen</button><button id="info-doku" class="btn">📖 Anleitung</button><button id="info-geraete-btn" class="btn">📱 Geräte</button><span id="info-msg"></span></div>
+      <div class="dlg-btns"><button id="info-check" class="btn">Nach Updates suchen</button><button id="info-doku" class="btn">📖 Anleitung</button><button id="info-geraete-btn" class="btn">📱 Geräte</button><button id="info-pi" class="btn">🏠 Pi-Webseite</button><span id="info-msg"></span></div>
     </div>
   </dialog>
 
@@ -363,6 +366,14 @@
     <div class="dlg-in">
       <div class="dlg-head"><h2 id="geraete-titel">📱 Geräte</h2><button class="dlg-x" aria-label="Schliessen">✕</button></div>
       <div class="doku-body" id="geraete-body"><div class="doku-msg">wird geladen…</div></div>
+    </div>
+  </dialog>
+
+  <!-- Pi-Webseite (HausBroker, Live-Ansicht und Vorrang-Schalter Boiler/Auto): als Rahmen, wenn der Browser das zulaesst (siehe PI) -->
+  <dialog id="pi-dlg" class="dlg doku" aria-labelledby="pi-titel">
+    <div class="dlg-in">
+      <div class="dlg-head"><h2 id="pi-titel">🏠 HausBroker (Pi)</h2><a id="pi-tab" class="btn" target="_blank" rel="noopener">In neuem Tab</a><button class="dlg-x" aria-label="Schliessen">✕</button></div>
+      <iframe id="pi-frame" class="pi-frame" title="HausBroker" referrerpolicy="no-referrer"></iframe>
     </div>
   </dialog>
 
@@ -4425,6 +4436,35 @@ var DOKU={ URL:"../README.md", _html:null, _t:0 };
     // Anker-Links (Inhaltsverzeichnis) innerhalb der Anleitung: zum Abschnitt scrollen, ohne die Adresse (#Tab) zu aendern
     var a=e.target.closest("a[href^='#']"); if(!a) return; e.preventDefault();
     var ziel=document.getElementById("dk-"+decodeURIComponent(a.getAttribute("href").slice(1))); if(ziel) ziel.scrollIntoView({block:"start"}); });
+})();
+
+/* ================= Pi-Webseite (HausBroker) =================
+   Die Seite des Raspberry Pi (Live-Ansicht aller MQTT-Werte, Schalter "Vorrang Boiler/Auto") laeuft im Heimnetz unter PI.URL.
+   Dieses Dashboard liegt auf GitHub Pages (https). Ein Browser blockiert darin einen Rahmen mit einer http-Adresse
+   ("Mixed Content"), und der Pi ist nur im Heimnetz erreichbar. Deshalb gilt:
+   - https-Dashboard + http-Pi-Adresse: die Pi-Seite oeffnet in einem neuen Tab (das ist erlaubt, geht nur zu Hause im WLAN)
+   - Pi-Adresse mit https (z. B. spaeter ueber Tailscale) oder Dashboard ueber http: die Pi-Seite erscheint im Fenster hier
+   Beim Wechsel auf https: nur PI.URL aendern. */
+var PI={ URL:"http://192.168.0.50:8080/" };
+(function(){
+  var dlg=document.getElementById("pi-dlg"), frame=document.getElementById("pi-frame"), btn=document.getElementById("info-pi"), info=document.getElementById("info-dlg"), msg=document.getElementById("info-msg");
+  if(!dlg||!frame||!btn) return;
+  document.getElementById("pi-tab").href=PI.URL;
+  var verlauf=false;   // Verlaufseintrag fuer die Zurueck-Taste (Android), wie bei der Anleitung
+  function imFenster(){ return !(location.protocol==="https:" && /^http:/i.test(PI.URL)); }
+  function zeigen(){ if(info && info.open) info.close(); frame.src=PI.URL; if(dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
+    try{ history.pushState({pi:1},""); verlauf=true; }catch(e){ verlauf=false; } }
+  function zu(){ if(!dlg.open) return; if(verlauf){ verlauf=false; history.back(); } else dlg.close(); }
+  dlg.addEventListener("close",function(){ frame.src="about:blank"; });   // Verbindung der Pi-Seite beenden, wenn das Fenster zu ist
+  window.addEventListener("popstate",function(){ if(dlg.open){ verlauf=false; dlg.close(); } });
+  dlg.addEventListener("cancel",function(e){ e.preventDefault(); zu(); });
+  dlg.querySelector(".dlg-x").addEventListener("click",zu);
+  dlg.addEventListener("click",function(e){ if(e.target===dlg) zu(); });
+  btn.addEventListener("click",function(){
+    if(imFenster()){ zeigen(); return; }
+    var w=window.open(PI.URL,"_blank","noopener");
+    if(msg) msg.textContent = w ? "Pi-Seite in neuem Tab (nur im Heimnetz erreichbar)" : "Der Browser hat den neuen Tab blockiert";
+  });
 })();
 
 /* ================= Geraete-Zaehler =================

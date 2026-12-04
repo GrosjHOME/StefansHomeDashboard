@@ -211,7 +211,10 @@ F5. Nach einem Merge dauert es durch Pages-Build und Browser-Cache bis zu ~15 mi
 
 **Info-Fenster (ℹ️ oben rechts):** zeigt die App-Version, den Autor (Stefan
 Grosjean), ob das Dashboard als App oder im Browser läuft, die letzte Update-Prüfung,
-die Datenquellen und Links zum Android-Widget und zu GitHub. Der Knopf **📱 Geräte** zeigt die Geräte-Zahlen ([Geräte-Zähler](#geräte-zähler-val-town)). Der Knopf **📖 Anleitung**
+die Datenquellen und Links zum Android-Widget und zu GitHub. Der Knopf **📱 Geräte** zeigt die Geräte-Zahlen ([Geräte-Zähler](#geräte-zähler-val-town)). Der Knopf **🏠 Pi-Webseite** öffnet die Seite des Raspberry Pi
+([HausBroker](https://github.com/GrosjHOME/HausBroker): Live-Ansicht aller MQTT-Werte und der Schalter «Vorrang Boiler/Auto»). Da das Dashboard über https
+läuft und der Pi (`http://192.168.0.50:8080/`) nur im Heimnetz mit http erreichbar ist, blockiert der Browser einen Rahmen; sie öffnet deshalb in einem
+**neuen Tab** und geht nur zu Hause im WLAN. Mit einer https-Adresse des Pi (`PI.URL` in `dashboard/index.html`) erscheint sie stattdessen direkt im Fenster. Der Knopf **📖 Anleitung**
 zeigt diese README in der App: Sie wird beim Öffnen von GitHub Pages geladen (nach einem
 Merge also sofort aktuell, ohne Verbindung nicht verfügbar) und von einem kleinen
 eingebauten Markdown-Umsetzer dargestellt; das Inhaltsverzeichnis springt zu den
