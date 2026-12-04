@@ -301,11 +301,17 @@ die Auswahl **Letzte 12 Monate** oder ein Jahr. Oben steht der laufende Monat un
   wurde. Ein *Ladevorgang* ist ein solches Einstecken mit mindestens 0,1 kWh geladener Menge, deshalb ist die Zahl kleiner.
   Einträge ohne Status (die Wallbox sendet etwa stündlich einen leeren) werden übersprungen.
 - **Rechnung:** Einen Hauszähler gibt es nicht. Geschätzt wird wie in der Regelung der Wallbox (Repo WallboxWeidmuller):
-  **PV-Überschuss = PV-Leistung − Boiler − Reserve** (Poti an der Wallbox); die Wallbox sendet diesen Wert jede Minute in
+  **PV-Überschuss = PV-Leistung − Boiler − Reserve** (Poti an der Wallbox; Standard «Boiler zuerst»); die Wallbox sendet diesen Wert jede Minute in
   Feld 3 von Kanal 172228. Je Minute zählt von der Ladeleistung (Feld 4) höchstens der Überschuss als PV, der Rest als
   Netzstrom. Ist die Reserve negativ gestellt (bewusst mit Netzstrom laden), zählt höchstens PV − Boiler (Kanäle 172430
   Feld 1 und 502977 Feld 3). Integriert wie «Geladene Menge» (Trapez, Lücken unter 2 h). Die Grundlast des Hauses steckt nur
   so weit drin, wie die Reserve sie abdeckt.
+- **Vorrang Boiler/Auto:** Auf der Pi-Seite ([HausBroker](https://github.com/GrosjHOME/HausBroker)) lässt sich auf «Auto zuerst»
+  umstellen; die Wallbox zieht den Boiler dann nicht ab (Überschuss = PV − Reserve), der Boiler dafür die Ladeleistung des
+  Autos. Der Modus steht nur im lokalen MQTT, nicht in ThingSpeak: **Das Dashboard kennt die Einstellung nicht** und rechnet immer mit
+  «Boiler zuerst». Bei «Auto zuerst» bleibt die Schätzung für das Auto brauchbar (Feld 3 ist dann PV − Reserve), der **PV-Anteil des
+  Boilers** ist eher zu hoch geschätzt (die Reserve wird aus Feld 3 abgeleitet). Für die Gerätetipps im Tab Nutzung spielt die
+  Reihenfolge keine Rolle, Boiler und Auto zählen beide vor den Geräten.
 - **Daten:** automatisch ab dem 1. des Vormonats. Was eine gewählte Ansicht zusätzlich braucht (letzte 12 Monate, ein Jahr,
   bei *Jahre* alles ab Januar 2024, seit das Auto an der Wallbox lädt), holt sie einmal von ThingSpeak, monatsweise nacheinander mit Anzeige «lädt …» – ein
   grösserer Download, besser im WLAN. Bricht es ab, geht es beim nächsten Umschalten weiter. Tageswerte im Browser (`lade_tag1_…` mit Versionsstempel `v:2`; ältere Tage ohne Stempel werden beim Lesen ohne Neuladen repariert (Stücke mit höchstens 5 min Abstand wieder zusammengesetzt); geladene Monate in `lade_monate`, Auswahl des Umschalters in `ld_tab`);

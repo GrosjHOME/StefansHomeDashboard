@@ -1964,6 +1964,8 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
    Wie viel der Ladeenergie fuers Auto kam vom Dach? Einen Hauszaehler gibt es nicht - geschaetzt wird mit derselben Rechnung wie die
    Regelung der Wallbox (Repo WallboxWeidmuller): Ueberschuss = PV-Leistung - Boiler - Reserve (Poti). Die Wallbox sendet diesen Wert
    in field3 (W). Steht die Reserve negativ (bewusst mit Netzstrom laden), zaehlt hoechstens PV - Boiler als PV.
+   Das gilt fuer "Boiler zuerst" (Standard). Bei "Auto zuerst" (Schalter auf der Pi-Seite, HausBroker) rechnet die Wallbox
+   ohne Boiler-Abzug: Ueberschuss = PV - Reserve. Der Modus steht nicht in ThingSpeak, das Dashboard rechnet immer mit Boiler zuerst.
    Je Minute: PV-Anteil = min(Ladeleistung, Ueberschuss); integriert wie "Geladene Menge" (Trapez, Luecken unter 2 h).
    - Tageswerte (kWh, davon PV, Ladevorgaenge des Tages) im Browser gecacht (lade_tag1_YYYY-MM-DD), heute immer neu.
    - Ladevorgang = vom Einstecken bis zum Ausstecken (field8 66/67 = angeschlossen), ueber Mitternacht zusammengesetzt.
@@ -2119,7 +2121,7 @@ LADEN.panel={
       '<div class="note" id="ld-sum" style="margin:0 0 8px">wird geladen…</div>'+
       '<div id="ld-vg" class="tbl-wrap"'+anz("vg")+'></div><div id="ld-mo"'+anz("mo")+'></div><div id="ld-ja"'+anz("ja")+'></div>'+
       '<div class="note" id="ld-msg"></div>'+
-      '<details class="note as-info"><summary>So wird gerechnet</summary>Einen Hauszähler gibt es nicht. Geschätzt wird wie in der Regelung der Wallbox: <b>PV-Überschuss</b> = PV-Leistung − Boiler − Reserve (Poti an der Wallbox, gesendet als Feld 3). '+
+      '<details class="note as-info"><summary>So wird gerechnet</summary>Einen Hauszähler gibt es nicht. Geschätzt wird wie in der Regelung der Wallbox: <b>PV-Überschuss</b> = PV-Leistung − Boiler − Reserve (Poti an der Wallbox, gesendet als Feld 3). Das gilt bei «Boiler zuerst» (Standard); bei «Auto zuerst» (Schalter auf der Pi-Seite) zieht die Wallbox den Boiler nicht ab: Überschuss = PV − Reserve. Das Dashboard kennt die Einstellung nicht und nimmt Feld 3 so, wie es kommt. '+
       'Je Minute zählt vom Laden höchstens dieser Überschuss als PV, der Rest als Netzstrom. Ist die Reserve negativ gestellt (bewusst mit Netzstrom laden), zählt höchstens PV − Boiler. '+
       'Die Grundlast des Hauses steckt nur so weit drin, wie die Reserve sie abdeckt. <b>Eingesteckt</b> zählt jedes Einstecken (Status 66/67 nach 65), auch wenn dabei nicht geladen wurde. <b>Ladevorgang</b> = vom Einstecken bis zum Ausstecken, aber nur ab 0,1 kWh geladen. Tageswerte im Browser gemerkt; ältere Monate holt die Ansicht einmal von ThingSpeak, wenn man sie wählt.</details></div>'; },
   bind:function(){ var g=function(id){ return document.getElementById(id); };
@@ -3329,7 +3331,7 @@ FLUSS.html=function(){ var m=FLUSS.modus(), y=FLUSS.jahr(), cy=new Date().getFul
     '<div id="fl-chart"><div class="chart-empty">wird geladen…</div></div><div class="note" id="fl-note"></div>'+
     '<div class="frei" style="margin:8px 0 0;padding:0;background:transparent;box-shadow:none"><button class="btn" id="fl-mehr" style="display:none"></button><span class="frei-msg" id="fl-msg"></span></div>'+
     '<details class="note as-info"><summary>So wird gerechnet</summary>Erzeugung aus den Zählern der PV-Steuerung. Boiler und Auto wie «PV-Anteil Boiler» und «PV-Anteil am Laden»: '+
-    'vom PV-Strom geht zuerst die an der Wallbox eingestellte Hausreserve ab, der Boiler hat Vorrang vor dem Auto. Was übrig bleibt, nutzte das Haus oder ging ins Netz – '+
+    'vom PV-Strom geht zuerst die an der Wallbox eingestellte Hausreserve ab, im Standard hat der Boiler Vorrang vor dem Auto (am Pi umschaltbar auf «Auto zuerst»; das Dashboard kennt die Einstellung nicht und rechnet mit Boiler zuerst). Was übrig bleibt, nutzte das Haus oder ging ins Netz – '+
     'ohne Hauszähler nicht zu trennen. Die Tageswerte von Boiler und Auto liegen im Browser; für ein ganzes Jahr holt der Knopf sie einmal von ThingSpeak.</details></div>'; };
 FLUSS.bind=function(){ var g=function(id){ return document.getElementById(id); };
   var js=g("fl-jahr"), ms=g("fl-monat"), zeige=function(){ var m=FLUSS.modus(); if(js) js.style.display=(m==="monat"||m==="jahr")?"":"none"; if(ms) ms.style.display=m==="monat"?"":"none"; };
@@ -3353,8 +3355,9 @@ function jahrAuswahl(sel, abJahr, gewaehlt){ if(!sel) return; var cy=new Date().
   if(sel.innerHTML!==h) sel.innerHTML=h; }
 /* ================= PV-Anteil Boiler (Boiler) =================
    Wie viel der Energie fuer das Warmwasser kam vom Dach? Gleiche Schaetzung wie beim Laden (LADEN): Einen Hauszaehler gibt es
-   nicht. Der Boiler hat Vorrang vor der Wallbox; vom PV-Strom geht zuerst die Hausreserve ab, die an der Wallbox eingestellt ist
-   (Poti; aus Feld 3 der Wallbox: Reserve = PV - Boiler - Ueberschuss, nur wenn positiv). Je Minute zaehlt vom Boiler hoechstens
+   nicht. Standard: Der Boiler hat Vorrang vor der Wallbox; vom PV-Strom geht zuerst die Hausreserve ab, die an der Wallbox eingestellt ist
+   (Poti; aus Feld 3 der Wallbox: Reserve = PV - Boiler - Ueberschuss, nur wenn positiv). Bei "Auto zuerst" (Pi-Seite) stimmt diese
+   Herleitung nicht mehr (Feld 3 = PV - Reserve): die Reserve kommt zu tief heraus, der PV-Anteil des Boilers eher zu hoch. Je Minute zaehlt vom Boiler hoechstens
    PV - Reserve als PV, der Rest als Netz. Integriert wie "Geladene Menge" (Trapez, Luecken unter 2 h).
    Umschalter Tage / Monate / Jahre wie Pumpwerk und PV-Anteil; Tage je Tag, Monate und Jahre als Summe (kWh wie die PV-Energie).
    Tageswerte im Browser (boi_tag1_YYYY-MM-DD), nie vor dem Anlegen des Boiler-Kanals; bis AUTO fehlende Tage holt die Ansicht selbst. */
@@ -3449,7 +3452,7 @@ BOILERPV.panel={
       '<span class="seg" id="boi-seg">'+Object.keys(BOILERPV.MODI).map(function(k){ return '<button data-t="'+k+'"'+(k===m?' class="active"':'')+'>'+BOILERPV.MODI[k]+'</button>'; }).join("")+'</span></span></h2>'+
       '<div class="note" id="boi-note" style="margin:0 0 8px">wird geladen…</div><div id="boi-chart"><div class="chart-empty">wird geladen…</div></div>'+
       '<div class="frei" style="margin:8px 0 0;padding:0;background:transparent;box-shadow:none"><button class="btn" id="boi-mehr" style="display:none"></button><span class="frei-msg" id="boi-msg"></span></div>'+
-      '<details class="note as-info"><summary>So wird gerechnet</summary>Einen Hauszähler gibt es nicht. Der Boiler hat Vorrang vor der Wallbox; vom PV-Strom geht zuerst die Hausreserve ab, die an der Wallbox eingestellt ist (Poti). '+
+      '<details class="note as-info"><summary>So wird gerechnet</summary>Einen Hauszähler gibt es nicht. Im Standard hat der Boiler Vorrang vor der Wallbox; vom PV-Strom geht zuerst die Hausreserve ab, die an der Wallbox eingestellt ist (Poti). Steht der Vorrang am Pi auf «Auto zuerst», kennt das Dashboard das nicht: Der PV-Anteil des Boilers ist dann eher zu hoch geschätzt. '+
       'Je Minute zählt vom Boiler höchstens PV − Reserve als PV, der Rest als Netz. Tageswerte im Browser gemerkt; ältere Monate holt die Ansicht einmal von ThingSpeak, ein ganzes Jahr der Knopf.</details></div>'; },
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     var seg=g("boi-seg"); if(seg) seg.addEventListener("click",function(ev){ var b=ev.target.closest("button"); if(!b||!b.dataset.t) return; lsSet("boi_modus", b.dataset.t);
@@ -3938,7 +3941,7 @@ PLANNER.render=function(main){
       '<div class="note">Geräte heute: 🟠 erst später · Zwischenstufen = 1 bzw. 2 Geräte gleichzeitig · 🟢 alle gleichzeitig (Spitzenleistung im aktuell freien Überschuss) · 🔴 heute nicht mehr. Folgetage: Geräte 🟢 Start möglich (Überschuss deckt das ganze Programm) · 🔴 kein Start; Auto und Boiler 🟢 gut machbar · 🟠 knapp · 🔴 zu wenig Überschuss. „Heute" wird ab der aktuellen Uhrzeit gerechnet und mit der aktuellen PV-Leistung nachgeführt (Nowcast); Aktualisierung alle 60 s. '+
         'Geräte: '+PLANNER.devices.map(function(d){ return d.n+' '+d.progs.map(function(p){ return (p.n?p.n+' ':'')+PLANNER.dauerTxt(p.h)+', Spitze '+String(p.peakKw).replace(".",",")+' kW, '+String(p.kwh).replace(".",",")+' kWh'; }).join(' / '); }).join(' · ')+
           ' (je Gerät zählt das längste Programm, das an dem Tag passt). '+
-        'Überschuss = Brutto-PV (ab Wechselrichter) − Haushalts-Grundlast (~0.5 kW) − erwartete Boiler-Ladearbeit (Monats-Referenz, Warmwasser hat Vorrang) − aktuelle Boiler-/Auto-Ladeleistung (Vorrang Boiler → Auto → Geräte). '+
+        'Überschuss = Brutto-PV (ab Wechselrichter) − Haushalts-Grundlast (~0.5 kW) − erwartete Boiler-Ladearbeit (Monats-Referenz, Warmwasser hat Vorrang) − aktuelle Boiler-/Auto-Ladeleistung (Boiler und Auto zählen beide vor den Geräten; wer von beiden Vorrang hat, Einstellung am Pi, ändert den Überschuss für die Geräte nicht). '+
         'Boiler-Punkt: 🟢 Solar deckt den Boiler und er lädt jetzt bzw. PV liegt über der Einschaltschwelle · 🟠 knapp bzw. erst später · 🔴 zu wenig Sonne bzw. heute kein Solarfenster mehr. '+
         'Auto: '+PLANNER.car.cap+' kWh, '+PLANNER.car.minKw+'–'+PLANNER.car.maxKw+' kW, '+PLANNER.car.kwhPer100+' kWh/100 km; heute lädt es mit der PV-Ladevorgabe der Wallbox.</div></div>'+
     '<footer>Prognose: Open-Meteo · Kalibrierung: ThingSpeak Kanal '+PLANNER.CH+' · <span id="pl-err" style="color:var(--red)"></span></footer></div>';
@@ -4037,7 +4040,7 @@ PLANNER.load=function(){
         return w.kw*scale;
       }
       // Vorrang-Lasten HEUTE (aktuelle Ist-Werte): Boiler + Auto-Laden werden vom
-      // Ueberschuss abgezogen (Reihenfolge Boiler -> Auto -> Geraete). Nur die
+      // Ueberschuss abgezogen (beide vor den Geraeten; die Reihenfolge Boiler/Auto aendert die Summe nicht). Nur die
       // aktuelle Ist-Last -> wirkt auf die aktuelle Stunde bzw. den Jetzt-Ueberschuss.
       var loadNow = isToday ? ((PLANNER._boilerNow||0)+(PLANNER._carNow||0)) : 0;
       function effSur(w){ var s=effKw(w)-o.base; if(isToday && w.h===nowH) s-=loadNow; return Math.max(0,s); }
@@ -4180,7 +4183,7 @@ PLANNER.load=function(){
     var zj=zurichZeit(), td=zj.ymd, th={};   // Feeds in Zuercher Zeit (timezone=Europe/Zurich)
     ((r[1]&&r[1].feeds)?r[1].feeds:[]).forEach(function(x){ if(x.created_at.slice(0,10)!==td)return; var a=num(x.field1); if(a===null)return; th[parseInt(x.created_at.slice(11,13),10)]=a/1000; });
     PLANNER._todayActual=th;
-    // aktuelle Boiler-Ladeleistung (kW, field3 in W) – Vorrang, wird abgezogen
+    // aktuelle Boiler-Ladeleistung (kW, field3 in W) – wird (wie das Auto) vor den Geraeten abgezogen
     var bf=(r[2]&&r[2].feeds&&r[2].feeds[0])?r[2].feeds[0]:null;
     PLANNER._boilerNow = bf ? Math.max(0,(num(bf.field3)||0)/1000) : null;
     // aktuelle Einschaltschwelle (W, field4): ab dieser PV-Leistung laedt der Boiler
