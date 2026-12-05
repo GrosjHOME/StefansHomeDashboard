@@ -1,4 +1,4 @@
-// Geraete-Zaehler des Dashboards (Val Town, Val "GrosjeansHomeDashboard", Datei geraete.ts, Trigger: HTTP).
+// Geraete-Zaehler des Dashboards (Cloudflare Worker "zuhause", Pfad /geraete; bis 12/2026 Val Town, Datei geraete.ts).
 // Einrichtung: README, Abschnitt "Geraete-Zaehler (Val Town)".
 //
 // Jedes Geraet (Browser) bekommt im Dashboard eine zufaellige Kennung (localStorage) und meldet sich damit beim Oeffnen
@@ -13,7 +13,7 @@
 // POST   { id, browser, os, app, schirm, sprache } -> Meldung eines Geraets (id = 16-32 Hex-Zeichen)
 // DELETE { id }  mit X-Asche-Token                 -> Geraet entfernen
 
-import { blob } from "https://esm.town/v/std/blob/main.ts";
+import { blob, env } from "./plattform.ts";
 
 const KEY = "geraete";
 const MAX_GERAETE = 100;          // Obergrenze, damit der Speicher nicht beliebig waechst
@@ -54,13 +54,13 @@ export default async function (req: Request): Promise<Response> {
     new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   try {
-    const token = Deno.env.get("ASCHE_TOKEN");
+    const token = env("ASCHE_TOKEN");
     const berechtigt = !!token && req.headers.get("X-Asche-Token") === token;
     const d = await lesen();
 
     if (req.method === "GET") {
       const out: Record<string, unknown> = zahlen(d);
-      if (berechtigt) out.geraete = Object.values(d.devices).sort((a, b) => b.zuletzt.localeCompare(a.zuletzt));
+      if (berechtigt) out.geraete = Object.values(d.devices).sort((a, b) => (b.zuletzt || "").localeCompare(a.zuletzt || ""));
       return antwort(200, out);
     }
 

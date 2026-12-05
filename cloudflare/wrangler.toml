@@ -1,0 +1,22 @@
+# Cloudflare Worker "zuhause" (Nachfolger der Val-Town-Dateien). Einrichtung: README, Abschnitt "Cloudflare Worker".
+# Die IDs von KV und D1 entstehen beim Anlegen (wrangler kv namespace create / wrangler d1 create) und werden hier eingetragen.
+# Secrets (nie ins Repo): wrangler secret put ASCHE_TOKEN / PUMPWERK_TOKEN
+name = "zuhause"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "KV_ID_EINTRAGEN"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zuhause"
+database_id = "D1_ID_EINTRAGEN"
+
+[triggers]
+# UTC: stuendlich 04-08 = ab 06:00 Ortszeit (Sommer- und Winterzeit); spaetere Laeufe holen nur nach, falls einer scheiterte
+crons = ["0 4-8 * * *"]
+
+[observability]
+enabled = true

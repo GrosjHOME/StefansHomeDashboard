@@ -1318,7 +1318,7 @@ PV.sollJetzt=function(c){
   if(!a||!b) return null;
   return a.v+(b.v-a.v)*(now-a.t)/(b.t-a.t);
 };
-// PV-Morgenprognose vom Server (Val Town, scripts/valtown_pv_prognose/): um 06:00 fuer den
+// PV-Morgenprognose vom Server (Cloudflare Worker /prognose, cloudflare/src/prognose.ts; bis 12/2026 Val Town): um 06:00 fuer den
 // ganzen Tag in 15-min-Schritten gerechnet und eingefroren. Grafik "Leistung" (heute, blau
 // gestrichelt) und Soll am Balken nehmen sie; fehlt sie, rechnet der Balken live wie bisher.
 PV.PROGNOSE_URL="https://steffgrosjean--23dbba40c0d911f1a70c1607ee4eb77e.web.val.run/";   // Val GrosjeansHomeDashboard, prognose.ts (leer = aus)
@@ -2321,7 +2321,7 @@ function heizPausen(ff){
    - Fuellstand = Brennzeit seit der letzten Leerung / Kapazitaet.
    - Prognose: Brennzeit je Heizgradtag (HGT 20/12 aus der Aussentemperatur in 2 m, Open-Meteo) der letzten
      14 Tage x HGT der 7-Tage-Prognose; weiter weg das Mittel dieser 7 Tage -> Tag, an dem die Box voll ist.
-   - Leerungen: Val Town heizung.ts (ASCHE.URL, scripts/valtown_heizung/, frueher asche.ts). Schreiben braucht einen Token, der je
+   - Leerungen: heizung.ts (ASCHE.URL; Cloudflare Worker /heizung, cloudflare/src/heizung.ts; bis 12/2026 Val Town, frueher asche.ts). Schreiben braucht einen Token, der je
      Geraet einmal abgefragt und im Browser gemerkt wird. Ohne URL werden Leerungen nur lokal im Browser gefuehrt. */
 var ASCHE={ URL:"https://steffgrosjean--6a065972ca1011f18c2a1607ee4eb77e.web.val.run", CH:172428, MAX_TAGE:150, _t:0, _laden:null };
 ASCHE.folgetag=function(ymd){ var d=new Date(ymd+"T12:00:00"); d.setDate(d.getDate()+1); return ymdLocal(d); };
@@ -3573,7 +3573,7 @@ function pumpPauseGeschaetzt(ff){ var dp=zaehlerDeltas(ff,"field3","field2",1), 
     if(luecke!==null) best=Math.round(luecke*60+30); }
   return best; }
 // Exakt gemessene Pausen: Der Pumpwerk-Logger misst jede Pause zwischen zwei Einschaltungen auf die Millisekunde und meldet sie
-// ueber den HausBroker (MQTT) und dessen Bridge an Val Town (pumpwerk.ts, scripts/valtown_pumpwerk/). Gibt es im Zeitraum
+// ueber den HausBroker (MQTT) und dessen Bridge an den Server (pumpwerk.ts, cloudflare/src/pumpwerk.ts; bis 12/2026 Val Town). Gibt es im Zeitraum
 // mindestens eine gemessene Pause, ersetzt sie die Schaetzung; sonst (keine Messung, Val Town nicht erreichbar) bleibt die Schaetzung.
 // Grenze: Waehrend der Logger oder die Bridge nicht lief, fehlen Ereignisse - die kuerzeste gemessene Pause kann dann zu lang sein.
 var PUMPWERK_EREIGNISSE={ URL:"https://steffgrosjean--b64bf86edc6c11f186431607ee4eb77e.web.val.run" };

@@ -1,5 +1,5 @@
-// PV-Morgenprognose fuer das Dashboard (Val Town, Val "GrosjeansHomeDashboard", Datei prognose.ts,
-// Trigger: HTTP). Einrichtung: README, Abschnitt "PV-Morgenprognose (Val Town)".
+// PV-Morgenprognose fuer das Dashboard (Cloudflare Worker "zuhause", Pfad /prognose; bis 12/2026 Val Town,
+// Datei prognose.ts). Einrichtung: README, Abschnitt "PV-Morgenprognose (Val Town)".
 //
 // Jeden Morgen um 06:00 (Datei morgens.ts, Cron) wird die PV-Leistung fuer den ganzen Tag
 // in 15-min-Schritten berechnet und eingefroren (Blob "pv_prognose_YYYY-MM-DD"). Das Dashboard
@@ -23,7 +23,7 @@
 // Antwort: { datum, erstellt, schrittMin, tagesKwh, faktoren[24], punkte: [[ms, kW], ...] }
 //          ms = Intervallmitte (Unix-Zeit in Millisekunden)
 
-import { blob } from "https://esm.town/v/std/blob/main.ts";
+import { blob } from "./plattform.ts";
 
 const LAT = 46.966, LON = 7.742, TILT = 45, AZ = 0;      // Wittenbach bei Lauperswil, Dach 45° Sued (nachgemessen 18.10.2026)
 const PV_KANAL = 172430, PV_READ_KEY = "6GIAGINL9VN4CTL8"; // oeffentlicher Lese-Key (steht auch im Dashboard)
@@ -140,7 +140,7 @@ export async function morgenprognose(): Promise<Prognose | null> {
   if (alt) return alt;
   if (jetzt.h < AB_STUNDE) return null;
   const p = await erstellen();
-  await blob.setJSON(KEY(p.datum), p);
+  await blob.setJSON(KEY(p.datum), p, { kwh: p.tagesKwh, erstellt: p.erstellt });
   console.log(`Prognose ${p.datum} erstellt: ${p.tagesKwh} kWh, Spitze ` +
     `${Math.max(...p.punkte.map((x) => x[1])).toFixed(1)} kW`);
   return p;
@@ -148,10 +148,11 @@ export async function morgenprognose(): Promise<Prognose | null> {
 
 // Alle gespeicherten Tage kurz (fuer "Prognose gegen Ist" im Dashboard), neueste zuletzt
 async function liste(tage: number) {
-  const keys = (await blob.list("pv_prognose_")).map((b: { key: string }) => b.key).sort().slice(-tage);
+  const eintraege = (await blob.list("pv_prognose_")).sort((a, b) => a.key.localeCompare(b.key)).slice(-tage);
   const out: { datum: string; kwh: number; erstellt: string }[] = [];
-  for (const k of keys) {
-    const p = (await blob.getJSON(k).catch(() => undefined)) as Prognose | undefined;
+  for (const b of eintraege) {
+    if (b.metadata && typeof b.metadata.kwh === "number") { out.push({ datum: b.key.slice(12), kwh: b.metadata.kwh, erstellt: b.metadata.erstellt }); continue; }
+    const p = (await blob.getJSON(b.key).catch(() => undefined)) as Prognose | undefined;   // ohne Metadaten (z. B. von Hand gespeichert)
     if (p) out.push({ datum: p.datum, kwh: p.tagesKwh, erstellt: p.erstellt });
   }
   return { tage: out };

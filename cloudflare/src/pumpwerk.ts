@@ -1,4 +1,4 @@
-// Pumpwerk-Ereignisse (Val Town, Val "GrosjeansHomeDashboard", Datei pumpwerk.ts, Trigger: HTTP).
+// Pumpwerk-Ereignisse (Cloudflare Worker "zuhause", Pfad /pumpwerk; bis 12/2026 Val Town, Datei pumpwerk.ts).
 //
 // Der Pumpwerk-Logger (Arduino, Biral HPE Combo) misst jede Pause zwischen zwei Einschaltungen auf die
 // Millisekunde und meldet jedes Ein-/Ausschalten per MQTT an den HausBroker (Raspberry Pi). Die Bridge auf dem Pi
@@ -8,7 +8,7 @@
 // Einrichtung: Umgebungsvariable PUMPWERK_TOKEN im Val setzen (ein langes Zufallspasswort, z. B. `openssl rand -hex 24`);
 // dasselbe Passwort kommt als PUMPWERK_TOKEN in /etc/hausbroker/bridge.env auf dem Pi. Siehe HausBroker-README.
 //
-// Speicher: SQLite-Tabelle "pumpwerk_ereignis" (val-eigene Datenbank), eine Zeile je Ereignis:
+// Speicher: SQLite-Tabelle "pumpwerk_ereignis" (D1-Datenbank des Workers), eine Zeile je Ereignis:
 //   t = UTC-Epoche in Sekunden, typ = "start" | "stopp",
 //   dauer_ms = bei "start" die Pause davor, bei "stopp" die Laufzeit des Laufs (-1 = unbekannt: der Logger hat die
 //              Gegenflanke seit seinem Start nicht gesehen), t_geschaetzt = 1, wenn der Logger keine Uhrzeit hatte und
@@ -21,7 +21,7 @@
 // GET   ?seit=<epoche s>&bis=<epoche s>&limit=<n>   (oeffentlich, nur lesen; Standard: letzte 24 h, hoechstens 5000)
 //       -> { ereignisse: [ { t, typ, dauer_s, t_geschaetzt } ], zusammenfassung: { starts, pause_min_s, pause_min_t, letzte_t } }
 
-import { sqlite } from "https://esm.town/v/std/sqlite/main.ts";
+import { sqlite, env } from "./plattform.ts";
 
 const MAX_PRO_POST = 200;
 const MAX_GET = 5000;
@@ -85,8 +85,8 @@ export default async function (req: Request): Promise<Response> {
     const jetztS = Math.floor(Date.now() / 1000);
 
     if (req.method === "POST") {
-      const token = Deno.env.get("PUMPWERK_TOKEN");
-      if (!token) return antwort(503, { fehler: "PUMPWERK_TOKEN ist im Val nicht gesetzt" });
+      const token = env("PUMPWERK_TOKEN");
+      if (!token) return antwort(503, { fehler: "Secret PUMPWERK_TOKEN fehlt im Worker" });
       if (req.headers.get("X-Pumpwerk-Token") !== token) return antwort(401, { fehler: "Token falsch" });
       const b = (await req.json().catch(() => null)) as { ereignisse?: unknown } | null;
       if (!b || !Array.isArray(b.ereignisse)) return antwort(400, { fehler: "erwartet { ereignisse: [...] }" });

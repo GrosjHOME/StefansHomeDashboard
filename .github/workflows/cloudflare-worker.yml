@@ -1,0 +1,37 @@
+# Cloudflare Worker "zuhause" (Ordner cloudflare/) ausrollen, sobald er sich auf main aendert, oder von Hand (Actions -> Run workflow).
+# Braucht die Repository-Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID (README, Abschnitt "Cloudflare Worker").
+# Fehlen sie noch, endet der Lauf ohne Fehler mit einem Hinweis.
+name: Cloudflare Worker
+on:
+  push:
+    branches: [main]
+    paths: ["cloudflare/**", ".github/workflows/cloudflare-worker.yml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets vorhanden?
+        id: pruefen
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID fehlen noch - nichts ausgerollt."; echo "los=nein" >> "$GITHUB_OUTPUT"
+          elif grep -q "_ID_EINTRAGEN" wrangler.toml; then
+            echo "::notice::KV- bzw. D1-ID in wrangler.toml fehlt noch - nichts ausgerollt."; echo "los=nein" >> "$GITHUB_OUTPUT"
+          else echo "los=ja" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.pruefen.outputs.los == 'ja'
+        with: { node-version: 22 }
+      - name: Pruefen und ausrollen
+        if: steps.pruefen.outputs.los == 'ja'
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npx wrangler deploy

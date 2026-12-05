@@ -63,6 +63,43 @@ die PV-Morgenprognose sowie die Einträge der Heizung (Asche-Leerungen, Auffüll
 schreibt neue Einträge zurück (mit Token). Der Wächter im Val liest ThingSpeak und die Einträge der Heizung und
 schickt bei Störungen eine E-Mail. Was jede Datei im Val **liest** und **schreibt**, steht in der Tabelle unten.
 
+### Cloudflare Worker (Nachfolger von Val Town, im Aufbau)
+
+Val Town ist ab **10.12.2026 schreibgeschützt** (Code und Einstellungen lassen sich nicht mehr ändern). Was Dashboard und
+HausBroker-Bridge von aussen erreichen müssen, zieht deshalb in **einen Cloudflare Worker** um (Ordner `cloudflare/`,
+Name `zuhause`); die Schnittstellen bleiben gleich, nur die Adressen ändern sich:
+
+| Pfad | vorher (Val Town) | Speicher |
+|---|---|---|
+| `/heizung` | `heizung.ts` – Asche-Leerungen, Schnitzel-Bunker/Lager, Kessel-Reinigungen, Asche-Prognose | Workers KV |
+| `/pumpwerk` | `pumpwerk.ts` – Pumpwerk-Ereignisse der Bridge | D1 (SQLite) |
+| `/geraete` | `geraete.ts` – Geräte-Zähler | Workers KV |
+| `/prognose` | `prognose.ts` + `morgens.ts` – PV-Morgenprognose (Zeitplan 04–08 UTC stündlich) | Workers KV |
+| `/import` | – einmalige Übernahme der Daten von Val Town | – |
+
+`cloudflare/src/plattform.ts` stellt `blob` (KV), `sqlite` (D1) und `env()` (Secrets) bereit, damit der Code von Val Town fast
+unverändert läuft. Wächter und Monatsbericht laufen vorerst weiter auf Val Town (Entscheid offen: Cloudflare oder Pi).
+
+**Einrichtung (einmalig):**
+1. Konto auf dash.cloudflare.com anlegen, unter *Workers & Pages* die eigene Subdomain wählen – der Worker heisst dann
+   `https://zuhause.<subdomain>.workers.dev`.
+2. *Storage & Databases → KV*: Namespace `zuhause` anlegen; *Storage & Databases → D1*: Datenbank `zuhause` anlegen. Die beiden
+   IDs (keine Geheimnisse) in `cloudflare/wrangler.toml` eintragen (`KV_ID_EINTRAGEN`, `D1_ID_EINTRAGEN`).
+3. *My Profile → API Tokens → Create Token*, Vorlage **Edit Cloudflare Workers**, zusätzlich *Account → D1 → Edit*. Den Token und
+   die Account-ID (rechts auf *Workers & Pages*) im GitHub-Repo unter *Settings → Secrets and variables → Actions* als
+   `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` speichern. Ab dann rollt die Action *Cloudflare Worker* jede Änderung an
+   `cloudflare/` auf `main` aus (auch von Hand: *Actions → Cloudflare Worker → Run workflow*).
+4. Im Worker (*Workers & Pages → zuhause → Settings → Variables and Secrets*) zwei **Secrets** anlegen: `ASCHE_TOKEN` (derselbe Wert
+   wie in Val Town) und `PUMPWERK_TOKEN` (derselbe Wert wie in `/etc/hausbroker/bridge.env`).
+5. Daten übernehmen, z. B. auf dem Pi (fragt den Token ab, wiederholt bis fertig):
+   ```
+   read -s T; until curl -fsS -X POST -H "X-Asche-Token: $T" https://zuhause.<subdomain>.workers.dev/import | tee /dev/stderr | grep -q '"fertig":true'; do sleep 1; done
+   ```
+6. Umschalten: Dashboard auf die neuen Adressen (eine Stelle in `dashboard/index.html`), in `/etc/hausbroker/bridge.env`
+   `HEIZUNG_URL=https://zuhause.<subdomain>.workers.dev/heizung` und `PUMPWERK_URL=…/pumpwerk`, Bridge neu starten.
+
+Lokal testen: `cd cloudflare && npm install && npx wrangler dev` (Tokens für den Test in `cloudflare/.dev.vars`, nicht im Repo).
+
 ### Val Town: ein Val, acht Dateien
 
 Alles, was auf einem Server laufen muss, steckt im Val **GrosjeansHomeDashboard**
@@ -72,13 +109,13 @@ Blob-Speicher teilen sie sich, mit getrennten Schlüsseln.
 | Datei im Val | Aufgabe | Trigger | Quelltext im Repo |
 |---|---|---|---|
 | `id3.ts` | ID.3-Ladezustand von Tibber → ThingSpeak | Cron alle 15 min | `scripts/valtown_id3_tibber.ts` |
-| `prognose.ts` | PV-Morgenprognose rechnen und ausliefern | HTTP | `scripts/valtown_pv_prognose/prognose.ts` |
-| `morgens.ts` | Prognose um 06:00 anstossen | Cron `0 4-8 * * *` | `scripts/valtown_pv_prognose/morgens.ts` |
+| `prognose.ts` | PV-Morgenprognose rechnen und ausliefern | HTTP | `cloudflare/src/prognose.ts` |
+| `morgens.ts` | Prognose um 06:00 anstossen | Cron `0 4-8 * * *` | `cloudflare/src/morgens.ts` |
 | `waechter.ts` | E-Mail bei Störungen | Cron alle 30 min | `scripts/valtown_waechter/waechter.ts` |
 | `monatsbericht.ts` | Monatsbericht per E-Mail (am 1.) | Cron täglich, z. B. 07:10 | `scripts/valtown_waechter/monatsbericht.ts` |
-| `heizung.ts` | von Hand eingetragene Werte der Heizung speichern: Asche-Leerungen, Auffüllen des Schnitzel-Bunkers, Lager (früher `asche.ts`) | HTTP | `scripts/valtown_heizung/heizung.ts` |
-| `geraete.ts` | Geräte-Zähler: wie viele verschiedene Geräte das Dashboard benutzen (Anzeige im Info-Fenster ℹ️) | HTTP | `scripts/valtown_geraete/geraete.ts` |
-| `pumpwerk.ts` | Pumpwerk-Ereignisse (Ein-/Ausschalten mit exakter Pause bzw. Laufzeit) von der Bridge auf dem Pi entgegennehmen (POST, Token `PUMPWERK_TOKEN`) und ausliefern (GET); Speicher: SQLite | HTTP | `scripts/valtown_pumpwerk/pumpwerk.ts` |
+| `heizung.ts` | von Hand eingetragene Werte der Heizung speichern: Asche-Leerungen, Auffüllen des Schnitzel-Bunkers, Lager (früher `asche.ts`) | HTTP | `cloudflare/src/heizung.ts` |
+| `geraete.ts` | Geräte-Zähler: wie viele verschiedene Geräte das Dashboard benutzen (Anzeige im Info-Fenster ℹ️) | HTTP | `cloudflare/src/geraete.ts` |
+| `pumpwerk.ts` | Pumpwerk-Ereignisse (Ein-/Ausschalten mit exakter Pause bzw. Laufzeit) von der Bridge auf dem Pi entgegennehmen (POST, Token `PUMPWERK_TOKEN`) und ausliefern (GET); Speicher: SQLite | HTTP | `cloudflare/src/pumpwerk.ts` |
 
 **Was jede Datei liest und schreibt:**
 
@@ -111,11 +148,8 @@ Details: [ID.3-Ladezustand](#id3-ladezustand-tibber-poller) ·
 | `index.html` | Weiterleitung auf `dashboard/` |
 | `thingspeak-dashboard/` | Früheres Dashboard mit ThingSpeak-iframes (Frameset) |
 | `scripts/valtown_id3_tibber.ts` | ID.3-Poller für Val Town – **aktiv** |
-| `scripts/valtown_pv_prognose/` | PV-Morgenprognose für Val Town (06:00, 15-min-Raster) |
+| `cloudflare/` | Cloudflare Worker `zuhause` (Nachfolger von Val Town): Heizung, Pumpwerk, Geräte, PV-Morgenprognose, Import – siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town-im-aufbau) |
 | `scripts/valtown_waechter/` | Wächter für Val Town: E-Mail bei Störungen |
-| `scripts/valtown_heizung/` | Einträge der Heizung für Val Town (Knöpfe „Asche geleert“, „Bunker aufgefüllt“, „Lager gefüllt“) |
-| `scripts/valtown_geraete/` | Geräte-Zähler für Val Town (Meldung der Geräte, Zahlen fürs Info-Fenster) |
-| `scripts/valtown_pumpwerk/` | Pumpwerk-Ereignisse für Val Town (Annahme von der HausBroker-Bridge, Abfrage fürs Dashboard; SQLite) |
 | `scripts/tibber_token_neu.ps1` | Frischen Tibber-Refresh-Token erzeugen |
 | `scripts/id3_tibber_cloud.py` | Früherer GitHub-Actions-Poller (Reserve) |
 | `scripts/thingspeak_trigger_id3.m` | ThingSpeak-TimeControl-Auslöser (Alternative) |
@@ -330,7 +364,7 @@ jedem Wetter-Update. Fehlt die Morgenprognose, rechnet der Balken wie bisher liv
 |---|---|
 | **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
 | **Dateien** | `prognose.ts` (Trigger **HTTP**: Rechnung + Abruf) und `morgens.ts` (Trigger **Cron** `0 4-8 * * *`) |
-| **Quelltext** | `scripts/valtown_pv_prognose/` – hier ändern, dann in den Val kopieren |
+| **Quelltext** | `cloudflare/src/prognose.ts`, `morgens.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `pv_prognose_YYYY-MM-DD` je Tag (bleibt erhalten, `?datum=…` liefert ältere Tage) |
 | **Web-Adresse** | <https://steffgrosjean--23dbba40c0d911f1a70c1607ee4eb77e.web.val.run/> – im Dashboard `PV.PROGNOSE_URL` |
 
@@ -355,10 +389,10 @@ sofort. Die Legende zeigt dann die tatsächliche Uhrzeit.
 
 1. Den Val **GrosjeansHomeDashboard** öffnen.
 2. Datei **`prognose.ts`** anlegen, den Inhalt von
-   `scripts/valtown_pv_prognose/prognose.ts` einfügen und als Trigger **HTTP**
+   `cloudflare/src/prognose.ts` einfügen und als Trigger **HTTP**
    wählen. Den Vorlagen-Code vorher ganz ersetzen.
 3. Datei **`morgens.ts`** anlegen, den Inhalt von
-   `scripts/valtown_pv_prognose/morgens.ts` einfügen und als Trigger **Cron** mit
+   `cloudflare/src/morgens.ts` einfügen und als Trigger **Cron** mit
    dem Ausdruck `0 4-8 * * *` wählen.
 4. Umgebungsvariablen braucht es keine. Der PV-Lese-Key ist derselbe öffentliche
    wie im Dashboard.
@@ -463,7 +497,7 @@ ThingSpeak (beim ersten Mal ab dem 1. September also ein paar Läufe, bis die er
 |---|---|
 | **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
 | **Datei** | `heizung.ts` (Trigger **HTTP**; früher `asche.ts`, speichert auch die [Schnitzel](#schnitzel-prognose-val-town)) |
-| **Quelltext** | `scripts/valtown_heizung/heizung.ts` – hier ändern, dann in den Val kopieren |
+| **Quelltext** | `cloudflare/src/heizung.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `asche_leerungen`: `leerungen` (Zeitpunkte, UTC) und `anteile` (Füllstand beim Leeren in %, fehlt = 100 %); Blob `schnitzel_daten`: Auffüllungen des Bunkers und Lager (siehe [Schnitzel-Prognose](#schnitzel-prognose-val-town)) |
 | **Umgebungsvariable** | `ASCHE_TOKEN` – frei gewähltes Passwort; nur wer es kennt, kann Leerungen, Auffüllungen und Lager-Einträge eintragen oder löschen |
 | **Web-Adresse** | im Dashboard `ASCHE.URL` (leer = Leerungen nur im jeweiligen Browser) |
@@ -472,7 +506,7 @@ ThingSpeak (beim ersten Mal ab dem 1. September also ein paar Läufe, bis die er
 <summary><b>Einrichtung Schritt für Schritt</b></summary>
 
 1. Den Val **GrosjeansHomeDashboard** öffnen.
-2. Datei **`heizung.ts`** anlegen, den Inhalt von `scripts/valtown_heizung/heizung.ts`
+2. Datei **`heizung.ts`** anlegen, den Inhalt von `cloudflare/src/heizung.ts`
    einfügen und als Trigger **HTTP** wählen. Den Vorlagen-Code vorher ganz ersetzen.
 3. Unter *Environment variables* des Vals **`ASCHE_TOKEN`** anlegen, Wert = ein
    frei gewähltes Passwort (z. B. 16 Zeichen).
@@ -512,7 +546,7 @@ daran zeigt der Bereich **🧹 Kessel-Reinigung** im Tab Heizung, wann es wieder
   Val Town von `heizung.ts` (Blob `kessel_reinigungen`, gleicher Token wie die Asche-Leerungen; GET liefert `reinigungen`,
   POST/DELETE `{ art: "reinigung", zeit }`).
 
-**Einrichtung:** In Val Town die Datei `heizung.ts` durch `scripts/valtown_heizung/heizung.ts` ersetzen (nichts weiter einzustellen).
+**Einrichtung:** In Val Town die Datei `heizung.ts` durch `cloudflare/src/heizung.ts` ersetzen (nichts weiter einzustellen).
 Solange dort noch die ältere Fassung läuft, speichert das Dashboard Reinigungen nur im Browser und zeigt einen Hinweis – an die alte
 Datei schickt es nichts, weil sie eine Reinigung sonst als Asche-Leerung speichern würde.
 
@@ -576,7 +610,7 @@ Anleitung und schliesst mit ✕, «Schliessen», Esc, Klick daneben oder der Zur
 |---|---|
 | **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
 | **Datei** | `geraete.ts` (Trigger **HTTP**) |
-| **Quelltext** | `scripts/valtown_geraete/geraete.ts` – hier ändern, dann in den Val kopieren |
+| **Quelltext** | `cloudflare/src/geraete.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `geraete` (höchstens 100 Geräte) |
 | **Umgebungsvariable** | `ASCHE_TOKEN` (dieselbe wie bei der Aschebox): nur damit liefert der Val die Geräteliste, ohne sie nur die Zahlen |
 | **Web-Adresse** | im Dashboard `GERAETE.URL` |
