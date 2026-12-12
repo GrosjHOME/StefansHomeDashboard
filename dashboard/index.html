@@ -1924,7 +1924,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
       mode = ZEIT.mode;  // Zeitraum bleibt beim Tabwechsel erhalten (passt zum aktiven Button)
       // KPI-Kacheln (Text-Werte kleiner). Mit cfg.sections in beschriftete Gruppen getrennt -
       // je Gruppe eine Quelle mit eigener Aktualitaet ("Stand vor ...", ggf. veraltet).
-      function cards(filter){ return cfg.kpis.map(function(k,i){ return filter(k) ? kpiCard(k.label,"kpi_"+i,k.unit||"",k.map?"txt":"",
+      function cards(filter){ return cfg.kpis.map(function(k,i){ return filter(k) ? kpiCard(k.label,"kpi_"+i,k.unit||"",(k.map||k.ausLetzten)?"txt":"",
         k.pruef ? '<span class="chk" id="kpi_'+i+'_chk" title="'+k.pruef.titel+'"></span>' :
         k.unter ? '<span class="chk" id="kpi_'+i+'_unter"'+(k.unter.titel?' title="'+k.unter.titel+'"':'')+'></span>' : "") : ""; }).join(""); }
       // Breit (ab 1100 px) stehen die Gruppen nebeneinander, jede Kachel gleich breit und ohne
