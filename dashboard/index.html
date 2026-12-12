@@ -2190,7 +2190,6 @@ var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:LAD
       var hoch=[]; for(var k=0;k<WB_EINGAENGE.length;k++) if(d.maske&(1<<k)) hoch.push("IN"+(k+1)+" "+WB_EINGAENGE[k]);
       var zusatz=hoch.length ? " ("+hoch.join(", ")+")" : "";
       if(d.red>0) return {text:"Strom −"+d.red+" %"+zusatz, color:d.red>=100 ? "var(--red)" : "var(--amber)"};
-      if(d.frei===0) return {text:"Laden nicht freigegeben"+zusatz, color:"var(--amber)"};
       return {text:"keine Begrenzung"+zusatz, color:"var(--green)"}; }},
     {sec:"wb",field:"field8",label:"Verbindung",map:function(v){var s=Math.round(v); return s===67?"Lädt":s===66?"Lädt nicht":s===65?"Getrennt":("Status "+s);}},
     {sec:"wb",field:"field4",label:"Geladene Menge",unit:"kWh",dec:1,integrate:true,intScale:0.000001},  // Integral field4 (µW) ueber Zeitraum
