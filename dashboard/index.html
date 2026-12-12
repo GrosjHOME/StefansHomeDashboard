@@ -2150,9 +2150,18 @@ var WB_REGEL={ U1:230, U3:400*1.73,        // SPANNUNG_1_PHASIG_V, SPANNUNG_3_PH
   P3_AB:4200-700,                          // SCHWELLE_3_PHASIG_W + HYSTERESE_RUNTER_W: darunter immer 1-phasig
   P_LAEDT:100,                             // W: darunter laedt nichts
   P1_MAX:4000 };                           // W: mehr geht 1-phasig nicht (I_MAX x U1 = 3680 W, mit Reserve)
+// Feld 2 des Wallbox-Kanals, von der Steuerung kodiert (Repo WallboxWeidmuller, README "Digitale Eingaenge der Wallbox"):
+//   Phasenzahl (1 oder 3) + 10 * Eingangsmaske (Bit 0 = IN1, 1 = High) + 1000 * Reduzierung in % + 1000000 * (Freigabe + 1)
+// Ab 1000000 sind die Eingangsdaten dabei; ein einfaches 1 oder 3 ist nur die Phasenzahl. null = nichts Brauchbares.
+function wbFeld2(x){ var v=num(x.field2); if(v===null || isNaN(v) || v<1) return null; v=Math.round(v);
+  var low=v%1000, ph=low%10, din=v>=1000000;
+  return { ph:(ph===1 || ph===3) ? ph : null, din:din, maske:din ? (low-ph)/10 : 0, red:din ? Math.floor(v/1000)%1000 : 0,
+           frei:din ? Math.floor(v/1000000)-1 : null }; }
+// Funktion von IN1..IN5 laut Konfiguration der Wallbox (Weboberflaeche: Konfiguration > Digitale Eingaenge); bei Aenderung dort hier nachfuehren
+var WB_EINGAENGE=["Ladefreigabe","Stromlimit 60 %","Stromlimit 50 %","Stromlimit 50 %","Stromlimit 0 %"];
 function wbPhasen(x){ var f6=num(x.field6), f7=num(x.field7), st=num(x.field8), p=num(x.field4), R=WB_REGEL;
   if(st===null || Math.round(st)!==67 || p===null || p/1000<R.P_LAEDT) return null;   // field4 in mW
-  var gem=num(x.field2); if(gem===1 || gem===3) return gem;                           // von der Steuerung gemeldet
+  var gem=wbFeld2(x); if(gem && gem.ph) return gem.ph;                                // von der Steuerung gemeldet
   if(f6===null || f7===null || isNaN(f6) || isNaN(f7)) return null;
   if(p/1000>R.P1_MAX) return 3;                                                       // z. B. volle Leistung bei kleiner PV-Vorgabe
   if(f7<=R.P3_AB) return 1;
@@ -2175,6 +2184,14 @@ var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:LAD
     // aus dem neuesten Eintrag mit Ladestrom (das stuendliche field1-Eintraeglein der HSH-Auslastung hat keinen)
     {sec:"wb",field:"field6",label:"Phasen",ausLetzten:function(f){ var x=null; for(var i=f.length-1;i>=0 && !x;i--) if(num(f[i].field6)!==null) x=f[i];
       var ph=x ? wbPhasen(x) : null; return {text: ph ? WB_PHASE.text(ph) : "–", color: ph ? WB_PHASE.farbe(ph) : ""}; }},
+    // Digitale Eingaenge der Wallbox (Feld 2, siehe wbFeld2): begrenzt einer den Strom, steht hier warum das Auto weniger oder nicht laedt
+    {sec:"wb",field:"field2",label:"Eingänge",ausLetzten:function(f){ var d=null; for(var i=f.length-1;i>=0 && !d;i--){ var w=wbFeld2(f[i]); if(w && w.din) d=w; }
+      if(!d) return {text:"–", color:""};
+      var hoch=[]; for(var k=0;k<WB_EINGAENGE.length;k++) if(d.maske&(1<<k)) hoch.push("IN"+(k+1)+" "+WB_EINGAENGE[k]);
+      var zusatz=hoch.length ? " ("+hoch.join(", ")+")" : "";
+      if(d.red>0) return {text:"Strom −"+d.red+" %"+zusatz, color:d.red>=100 ? "var(--red)" : "var(--amber)"};
+      if(d.frei===0) return {text:"Laden nicht freigegeben"+zusatz, color:"var(--amber)"};
+      return {text:"keine Begrenzung"+zusatz, color:"var(--green)"}; }},
     {sec:"wb",field:"field8",label:"Verbindung",map:function(v){var s=Math.round(v); return s===67?"Lädt":s===66?"Lädt nicht":s===65?"Getrennt":("Status "+s);}},
     {sec:"wb",field:"field4",label:"Geladene Menge",unit:"kWh",dec:1,integrate:true,intScale:0.000001},  // Integral field4 (µW) ueber Zeitraum
     // Auto-Werte gelten auch beim Laden auswaerts (daher Stecker/Ladestatus trotz Wallbox-"Verbindung")
