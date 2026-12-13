@@ -1705,9 +1705,18 @@ function simpleView(cfg){
 
   // KPIs immer aktuell (letzter bekannter Wert), unabhaengig vom Zeitraum
   function loadKpis(){ var tok=ladeToken();   // nur der Tab: die Kennzahlen haengen nicht vom Zeitraum ab
-    j(api(cfg.channel, "/feeds.json?results=10", false)).then(function(d){ if(ladeToken()!==tok) return;
+    j(api(cfg.channel, "/feeds.json?results=10", false)).then(function(d0){ if(ladeToken()!==tok) return d0;
+      // hauptFeld: Im Kanal stehen auch fremde Eintraege (z. B. die stuendliche HSH-Auslastung im Wallbox-Kanal). Sind die
+      // letzten 10 alle fremd, haette keine Kachel einen Wert: dann weiter zurueckgehen und die letzten bekannten Werte zeigen.
+      var f0=(d0&&d0.feeds)?d0.feeds:[];
+      if(cfg.hauptFeld && f0.length && !f0.some(function(e){ return num(e[cfg.hauptFeld])!==null; }))
+        return j(api(cfg.channel, "/feeds.json?results=300", false)).catch(function(){ return d0; });
+      return d0;
+    }).then(function(d){ if(!d || ladeToken()!==tok) return;
       var f=(d&&d.feeds)?d.feeds:[]; if(!f.length){ if(g("head-meta"))g("head-meta").textContent="keine Daten"; return; }
       var last=f[f.length-1];
+      // "Stand" der Gruppe: neuester Eintrag des Geraets (hauptFeld), nicht der eines fremden Eintrags
+      var stand=last; if(cfg.hauptFeld){ for(var si2=f.length-1;si2>=0;si2--) if(num(f[si2][cfg.hauptFeld])!==null){ stand=f[si2]; break; } }
       // Heizung: Symbol der Gruppe = Flamme (Feuer) oder gluehende Kohle (Glut); grau, wenn > 60 min nichts kam
       if(cfg.statusIcon){ var si=g("stat_ico"); if(si){ var sr=cfg.statusIcon(f,last); si.innerHTML=sr.html; si.title=sr.title; } }
       var ico=g("feuer_ico"); if(ico){ var brennt=heizBrenntJetzt(f), aktuell=(Date.now()-Date.parse(last.created_at))<3600000;
@@ -1721,7 +1730,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
         if(k.color) el.style.color = (v===null) ? "" : k.color(v, k.field2?L(k.field2):null);   // color(v, v2) wie map
         if(k.unter && k.unter.text){ var ue=g("kpi_"+i+"_unter"); if(ue) ue.textContent=k.unter.text(f)||""; } });   // Zusatzzeile unter dem Wert (z. B. Min/Max); unter.ausFeeds: im Zeitraum, siehe loadCharts
       if(g("head-meta")&&last.created_at) aktNeu(f);
-      secStand(cfg.channel, last.created_at);
+      secStand(cfg.channel, stand.created_at);
       // Ampel-Faerbung: KPI-Wert nach aktueller PV-Leistung gegenueber der Schwelle
       // (rot = keine PV-Leistung, orange bis zur Schwelle, gruen ab Schwelle)
       if(cfg.kpis.some(function(k){return k.colorPv;})){
@@ -2169,11 +2178,11 @@ function wbPhasen(x){ var f6=num(x.field6), f7=num(x.field7), st=num(x.field8), 
 // Text und Farbe zur Phasenzahl - eine Stelle fuer Kachel, Tooltip, Linie und Legende (ph = 1, 3 oder null)
 var WB_PHASE={ text:function(ph){ return ph ? ph+"\u2011phasig" : "lädt nicht"; },   // geschuetzter Bindestrich: nicht umbrechen
   farbe:function(ph){ return ph===3 ? "var(--blue)" : ph===1 ? "var(--amber)" : "var(--muted)"; } };
-var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:LADEN.panel,
+var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:LADEN.panel, hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
   // Zwei Quellen getrennt: Wallbox live (Kanal 172228, Minutentakt) und Auto (ID.3 via
   // Tibber Data API, GitHub-Actions-Poller, Kanal 3514838) - mit eigener Aktualitaet.
   sections:[
-    {key:"wb",   title:"🔌 Wallbox",                 channel:172228},
+    {key:"wb",   title:"🔌 Wallbox",                 channel:172228, staleMin:20},   // Steuerung schreibt jede Minute; nach 20 min rot "veraltet"
     {key:"auto", title:"🚗 Auto (ID.3, via Tibber)", channel:3514838, staleMin:60}
   ],
   kpis:[
