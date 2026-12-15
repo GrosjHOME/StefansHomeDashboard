@@ -10,6 +10,9 @@ export interface Env {
   DB: D1Database;
   ASCHE_TOKEN?: string;      // Schreiben Asche/Bunker/Lager/Reinigung, Geraeteliste
   PUMPWERK_TOKEN?: string;   // POST der HausBroker-Bridge
+  PUMPWERK_READ_KEY?: string;   // Lese-Key des privaten Pumpwerk-Kanals 3484334 (Waechter)
+  RESEND_API_KEY?: string;      // E-Mail-Versand des Waechters (resend.com)
+  WAECHTER_MAIL_AN?: string;    // Empfaenger der Waechter-Mails
   [name: string]: unknown;
 }
 

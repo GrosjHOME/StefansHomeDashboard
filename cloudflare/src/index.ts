@@ -6,7 +6,9 @@
 //   /geraete   Geraete-Zaehler des Dashboards                                                (geraete.ts, KV)
 //   /prognose  PV-Morgenprognose                                                             (prognose.ts, KV)
 //   /import    einmalige Uebernahme der Daten von Val Town                                    (import.ts)
-// Zeitplan (wrangler.toml [triggers]): 04-08 UTC stuendlich die Morgenprognose (morgens.ts).
+//   /waechter  Probelauf und Mail-Test des Waechters (nur mit Token)                           (waechter_http.ts)
+// Zeitplan (wrangler.toml [triggers]): 04-08 UTC stuendlich die Morgenprognose (morgens.ts);
+// alle 30 min der Waechter (waechter.ts), nur solange die Variable WAECHTER_AN = "1" ist.
 // Einrichtung: README, Abschnitt "Cloudflare Worker".
 
 import { init, type Env } from "./plattform.ts";
@@ -16,10 +18,15 @@ import geraete from "./geraete.ts";
 import prognose from "./prognose.ts";
 import morgens from "./morgens.ts";
 import { importieren } from "./import.ts";
+import { waechterHttp } from "./waechter_http.ts";
+import { waechter } from "./waechter.ts";
 
 const PFADE: Record<string, (req: Request) => Promise<Response>> = {
   "/heizung": heizung, "/pumpwerk": pumpwerk, "/geraete": geraete, "/prognose": prognose, "/import": importieren,
+  "/waechter": waechterHttp,
 };
+
+const CRON_WAECHTER = "*/30 * * * *";
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -32,8 +39,13 @@ export default {
       headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8" },
     });
   },
-  async scheduled(_ev: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     init(env);
+    if (ev.cron === CRON_WAECHTER) {
+      if (env.WAECHTER_AN !== "1") { console.log("Waechter: noch nicht eingeschaltet (WAECHTER_AN != 1)"); return; }
+      ctx.waitUntil(waechter(false).then(() => undefined).catch((e) => { console.error("Waechter fehlgeschlagen:", e); }));
+      return;
+    }
     ctx.waitUntil(morgens(null));
   },
 };

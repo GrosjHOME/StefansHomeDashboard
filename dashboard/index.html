@@ -2348,8 +2348,7 @@ function heizPausen(ff){
      14 Tage x HGT der 7-Tage-Prognose; weiter weg das Mittel dieser 7 Tage -> Tag, an dem die Box voll ist.
    - Leerungen: heizung.ts (ASCHE.URL; Cloudflare Worker /heizung, cloudflare/src/heizung.ts; bis 12/2026 Val Town, frueher asche.ts). Schreiben braucht einen Token, der je
      Geraet einmal abgefragt und im Browser gemerkt wird. Ohne URL werden Leerungen nur lokal im Browser gefuehrt. */
-// Heizung bleibt vorerst auf Val Town: der Waechter (Val Town) liest die Leerungen und den Bunker dort. Erst mit dem Waechter umziehen: Cloudflare-Adresse https://zuhause.zuhause-worker.workers.dev/heizung
-var ASCHE={ URL:"https://steffgrosjean--6a065972ca1011f18c2a1607ee4eb77e.web.val.run", CH:172428, MAX_TAGE:150, _t:0, _laden:null };
+var ASCHE={ URL:"https://zuhause.zuhause-worker.workers.dev/heizung", CH:172428, MAX_TAGE:150, _t:0, _laden:null };
 ASCHE.folgetag=function(ymd){ var d=new Date(ymd+"T12:00:00"); d.setDate(d.getDate()+1); return ymdLocal(d); };
 ASCHE.fmtTag=function(ymd){ var d=new Date(ymd+"T12:00:00"); return ["So","Mo","Di","Mi","Do","Fr","Sa"][d.getDay()]+" "+d.getDate()+"."+(d.getMonth()+1)+"."; };
 function hgt(t){ return t<12 ? 20-t : 0; }   // Heizgradtage 20/12 (Schweizer Konvention)

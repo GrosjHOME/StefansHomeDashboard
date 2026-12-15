@@ -11,7 +11,7 @@ aktualisiert sich im Takt des jeweiligen Loggers (die Seite lernt je Gerät aus 
 **Inhalt:** [Ansichten](#ansichten) · [Datenfluss](#datenfluss) ·
 [Projektstruktur](#projektstruktur) · [ThingSpeak-Kanäle](#thingspeak-kanäle) ·
 [Deployment](#deployment) · [Als App installieren](#als-app-installieren-pwa) · [Android-Widget](#android-widget-32) · [PV-Anteil am Laden](#pv-anteil-am-laden) ·
-[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-val-town) · [Monatsbericht](#monatsbericht-val-town) · [ID.3-Ladezustand (Tibber-Poller)](#id3-ladezustand-tibber-poller) ·
+[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-val-town) · [ID.3-Ladezustand (Tibber-Poller)](#id3-ladezustand-tibber-poller) ·
 [Nutzung](#nutzung) · [Herkunft](#herkunft)
 
 ## Ansichten
@@ -86,7 +86,7 @@ erst mit dem Wächter um. Beim Umschalten der Bridge (`PUMPWERK_URL` in `/etc/ha
 damit die Ereignisse nachgezogen werden, die inzwischen noch auf Val Town ankamen.
 
 `cloudflare/src/plattform.ts` stellt `blob` (KV), `sqlite` (D1) und `env()` (Secrets) bereit, damit der Code von Val Town fast
-unverändert läuft. Wächter und Monatsbericht laufen vorerst weiter auf Val Town (Entscheid offen: Cloudflare oder Pi).
+unverändert läuft. Der Wächter ist im Worker eingebaut (`/waechter`, Cron alle 30 min), aber ausgeschaltet (`WAECHTER_AN = "0"`), bis die Heizung umzieht und die Secrets gesetzt sind. Der Monatsbericht läuft vorerst weiter auf Val Town.
 
 **Einrichtung (einmalig):**
 1. Konto auf dash.cloudflare.com anlegen, unter *Workers & Pages* die eigene Subdomain wählen – der Worker heisst dann
@@ -142,7 +142,7 @@ Das Dashboard selbst liest ThingSpeak und Open-Meteo direkt und ruft nur `progno
 Geschrieben wird vom Dashboard nur in `heizung.ts` (mit Token) und `geraete.ts` (Meldung des Geräts).
 Das Repo ist die Vorlage: Änderungen hier machen und dann in den Val kopieren.
 Details: [ID.3-Ladezustand](#id3-ladezustand-tibber-poller) ·
-[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-val-town) · [Monatsbericht](#monatsbericht-val-town).
+[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-val-town).
 
 ## Projektstruktur
 
@@ -495,7 +495,7 @@ Füllstand und als zwei Spalten (auf dem Handy nacheinander):
   «grob» = weniger als etwa 1000 Messungen je Tag (frühere Winter sendete der Logger teils nur alle 30 min) – die Brennzeit ist
   dann zu klein. «*» bei den Heizgradtagen = Temperaturen fehlen für mehr als eine Woche.
 
-**E-Mail:** Der [Wächter](#wächter-val-town) rechnet gleich wie das Dashboard und meldet sich, wenn die Box in höchstens
+**E-Mail:** Der [Wächter](#wächter-cloudflare) rechnet gleich wie das Dashboard und meldet sich, wenn die Box in höchstens
 **2 Tagen** voll ist (nur in der Heizsaison Okt–Apr; Betreff „🪣 Zuhause: Aschebox leeren“, täglich als Erinnerung). Nach dem
 Eintragen der Leerung kommt „✅ Zuhause: Aschebox leeren erledigt“. Ohne eingetragene Leerung (noch keine Kapazität) meldet er nichts.
 Er speichert die Brennzeit je Tag und den Saisonstart im Blob `asche_tage` und holt je Lauf höchstens 15 fehlende Tage von
@@ -626,11 +626,11 @@ Anleitung und schliesst mit ✕, «Schliessen», Esc, Klick daneben oder der Zur
 Die Meldung selbst braucht kein Passwort (jeder, der die Adresse kennt, könnte also erfundene Geräte melden – bei
 100 Einträgen ist Schluss). Lesen der Zahlen ist öffentlich, die Einzelheiten nur mit Passwort.
 
-## Wächter (Val Town)
+## Wächter (Cloudflare)
 
-Die Datei `waechter.ts` prüft alle 30 Minuten, ob alles läuft, und schickt bei Störungen
-eine **E-Mail an die Adresse des Val-Town-Kontos**. Im Code steht keine Adresse,
-`std/email` schickt nur an den Kontoinhaber.
+Die Datei `cloudflare/src/waechter.ts` prüft alle 30 Minuten, ob alles läuft, und schickt bei Störungen
+eine **E-Mail über Resend** an die Adresse des Resend-Kontos. Im Code steht keine Adresse: Empfänger und API-Key
+stehen als Secrets `WAECHTER_MAIL_AN` und `RESEND_API_KEY` im Worker. (Bis 12/2026 lief der Wächter auf Val Town.)
 
 | Prüfung | Störung, wenn … |
 |---|---|
@@ -657,22 +657,29 @@ eine **E-Mail an die Adresse des Val-Town-Kontos**. Im Code steht keine Adresse,
 
 | | |
 |---|---|
-| **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard**, Datei `waechter.ts` |
-| **Takt** | Cron-Trigger alle 30 Minuten |
-| **Quelltext** | `scripts/valtown_waechter/waechter.ts` |
+| **Ort** | Cloudflare Worker `zuhause`, Datei `cloudflare/src/waechter.ts` (Probelauf: `POST /waechter`, nur mit Token) |
+| **Takt** | Cron Trigger `*/30 * * * *` (UTC), läuft nur, wenn die Variable `WAECHTER_AN` in `wrangler.toml` auf `"1"` steht |
+| **Quelltext** | `cloudflare/src/waechter.ts` (Kopie für Val Town und Monatsbericht: `scripts/valtown_waechter/waechter.ts`) |
 | **Speicher** | Blob `waechter_status` (gemeldete Störungen, Verdachtsfälle des letzten Laufs, Zeit der letzten Mail); Blob `schnitzel_tage` (Austragung je Tag, mit Versionsstempel); Blob `asche_tage` (Brennzeit je Tag, Teilung der Leerungstage, Saisonstart) |
 
 <details>
 <summary><b>Einrichtung Schritt für Schritt</b></summary>
 
-1. Den Val **GrosjeansHomeDashboard** öffnen.
-2. Datei **`waechter.ts`** anlegen, den Inhalt von
-   `scripts/valtown_waechter/waechter.ts` einfügen und als Trigger **Cron** alle
-   **30 Minuten** wählen.
-3. Umgebungsvariable **`PUMPWERK_READ_KEY`**: der Lese-Key des privaten Pumpwerk-Kanals 3484334
-   (aus `Secrets.h` im Repo PumpwerkBiral). Ohne ihn meldet der Wächter das Pumpwerk als «nicht abrufbar».
-4. Test: **Run**. Im Log steht "alles in Ordnung" oder die gefundenen Probleme.
-   Die erste Mail kommt erst beim zweiten Lauf mit derselben Störung.
+1. **Mail-Versand (Resend):** Konto auf resend.com anlegen (kostenlos, ohne eigene Domain), unter *API Keys* einen Key erzeugen.
+   Der Absender ist `onboarding@resend.dev`; die kostenlose Stufe liefert damit nur an die Adresse des Resend-Kontos.
+2. **Secrets im Worker** (von Hand, die Werte nie ins Repo oder in den Chat):
+   ```
+   cd cloudflare
+   npx wrangler secret put RESEND_API_KEY
+   npx wrangler secret put WAECHTER_MAIL_AN
+   npx wrangler secret put PUMPWERK_READ_KEY
+   ```
+   `WAECHTER_MAIL_AN` = die Adresse des Resend-Kontos; `PUMPWERK_READ_KEY` = der Lese-Key des privaten Pumpwerk-Kanals 3484334
+   (aus `Secrets.h` im Repo PumpwerkBiral; ohne ihn meldet der Wächter das Pumpwerk als «nicht abrufbar»).
+3. **Mail testen:** `POST /waechter?mailtest=1` mit dem Header `X-Asche-Token` schickt eine Testmail.
+4. **Probelauf:** `POST /waechter` (gleicher Header) rechnet alles und liefert das Ergebnis als JSON, ohne Mail und ohne etwas zu merken.
+5. **Einschalten:** in `wrangler.toml` `WAECHTER_AN = "1"` setzen und neu ausrollen. Die erste Mail kommt erst beim zweiten Lauf
+   mit derselben Störung.
 
 </details>
 

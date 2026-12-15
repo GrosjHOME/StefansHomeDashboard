@@ -16,7 +16,11 @@ database_id = "28f8cc92-31a3-4ab7-bbc9-04face453b57"
 
 [triggers]
 # UTC: stuendlich 04-08 = ab 06:00 Ortszeit (Sommer- und Winterzeit); spaetere Laeufe holen nur nach, falls einer scheiterte
-crons = ["0 4-8 * * *"]
+crons = ["0 4-8 * * *", "*/30 * * * *"]   # Morgenprognose; Waechter (alle 30 min, erst mit WAECHTER_AN = "1")
+
+[vars]
+# 1 = der Waechter laeuft und schickt Mails (0 = Cron tut nichts; Probelauf per POST /waechter geht immer).
+WAECHTER_AN = "1"
 
 [observability]
 enabled = true
