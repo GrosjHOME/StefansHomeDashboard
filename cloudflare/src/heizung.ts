@@ -1,5 +1,5 @@
-// Von Hand eingetragene Werte der Holzschnitzelheizung (Val Town, Val "GrosjeansHomeDashboard", Datei heizung.ts,
-// Trigger: HTTP; frueher asche.ts): Asche-Leerungen sowie Auffuellen des Schnitzel-Bunkers und Lager.
+// Von Hand eingetragene Werte der Holzschnitzelheizung (Cloudflare Worker "zuhause", Pfad /heizung; bis 12/2026 Val Town,
+// Datei heizung.ts, frueher asche.ts): Asche-Leerungen sowie Auffuellen des Schnitzel-Bunkers und Lager.
 // Einrichtung: README, Abschnitte "Asche-Prognose (Val Town)" und "Schnitzel-Prognose (Val Town)".
 //
 // Das Dashboard schaetzt aus der Brennzeit, wann die Aschebox voll ist. Dazu muss es wissen, wann sie
@@ -34,7 +34,7 @@
 // POST   { art: "reinigung", zeit?: ISO }  -> Reinigung eintragen (Standard: jetzt)
 // DELETE { art: "reinigung", zeit: ISO }   -> diese Reinigung entfernen
 
-import { blob } from "https://esm.town/v/std/blob/main.ts";
+import { blob, env } from "./plattform.ts";
 
 const KEY = "asche_leerungen";
 const KEY_SCHNITZEL = "schnitzel_daten";
@@ -81,8 +81,8 @@ export default async function (req: Request): Promise<Response> {
       return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(), prognose, reinigungen: await lesenReinigungen() });
     }
     if (req.method !== "POST" && req.method !== "DELETE") return antwort(405, { fehler: "Methode nicht erlaubt" });
-    const token = Deno.env.get("ASCHE_TOKEN");
-    if (!token) return antwort(500, { fehler: "Umgebungsvariable ASCHE_TOKEN fehlt im Val" });
+    const token = env("ASCHE_TOKEN");
+    if (!token) return antwort(500, { fehler: "Secret ASCHE_TOKEN fehlt im Worker" });
     if (req.headers.get("X-Asche-Token") !== token) return antwort(401, { fehler: "Token falsch" });
     const body = (await req.json().catch(() => ({}))) as { art?: unknown; zeit?: unknown; pct?: unknown; rest?: unknown; m3?: unknown };
     const ms = typeof body.zeit === "string" ? Date.parse(body.zeit) : Date.now();

@@ -1,5 +1,5 @@
-// PV-Morgenprognose: rechnet um 06:00 Ortszeit die Prognose des Tages (Val Town, Val
-// "GrosjeansHomeDashboard", Datei morgens.ts, Trigger: Cron). Logik und Abruf: prognose.ts.
+// PV-Morgenprognose: rechnet um 06:00 Ortszeit die Prognose des Tages (Cloudflare Worker "zuhause", Cron Trigger
+// in wrangler.toml; bis 12/2026 Val Town). Logik und Abruf: prognose.ts.
 //
 // Cron-Ausdruck (UTC!): 0 4-8 * * *  -> stuendlich 04-08 UTC = 06:00 Sommerzeit bzw. 06:00
 // Winterzeit beim ersten Lauf ab 06:00 Ortszeit. Die weiteren Laeufe tun nichts, solange die

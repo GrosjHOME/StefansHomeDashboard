@@ -1318,10 +1318,10 @@ PV.sollJetzt=function(c){
   if(!a||!b) return null;
   return a.v+(b.v-a.v)*(now-a.t)/(b.t-a.t);
 };
-// PV-Morgenprognose vom Server (Val Town, scripts/valtown_pv_prognose/): um 06:00 fuer den
+// PV-Morgenprognose vom Server (Cloudflare Worker /prognose, cloudflare/src/prognose.ts; bis 12/2026 Val Town): um 06:00 fuer den
 // ganzen Tag in 15-min-Schritten gerechnet und eingefroren. Grafik "Leistung" (heute, blau
 // gestrichelt) und Soll am Balken nehmen sie; fehlt sie, rechnet der Balken live wie bisher.
-PV.PROGNOSE_URL="https://steffgrosjean--23dbba40c0d911f1a70c1607ee4eb77e.web.val.run/";   // Val GrosjeansHomeDashboard, prognose.ts (leer = aus)
+PV.PROGNOSE_URL="https://zuhause.zuhause-worker.workers.dev/prognose";   // Cloudflare Worker zuhause, cloudflare/src/prognose.ts (leer = aus)
 PV._morgen=null;      // {datum, p, t, pr}
 PV.morgenPrognose=function(){
   if(!PV.PROGNOSE_URL) return Promise.resolve(null);
@@ -2346,8 +2346,9 @@ function heizPausen(ff){
    - Fuellstand = Brennzeit seit der letzten Leerung / Kapazitaet.
    - Prognose: Brennzeit je Heizgradtag (HGT 20/12 aus der Aussentemperatur in 2 m, Open-Meteo) der letzten
      14 Tage x HGT der 7-Tage-Prognose; weiter weg das Mittel dieser 7 Tage -> Tag, an dem die Box voll ist.
-   - Leerungen: Val Town heizung.ts (ASCHE.URL, scripts/valtown_heizung/, frueher asche.ts). Schreiben braucht einen Token, der je
+   - Leerungen: heizung.ts (ASCHE.URL; Cloudflare Worker /heizung, cloudflare/src/heizung.ts; bis 12/2026 Val Town, frueher asche.ts). Schreiben braucht einen Token, der je
      Geraet einmal abgefragt und im Browser gemerkt wird. Ohne URL werden Leerungen nur lokal im Browser gefuehrt. */
+// Heizung bleibt vorerst auf Val Town: der Waechter (Val Town) liest die Leerungen und den Bunker dort. Erst mit dem Waechter umziehen: Cloudflare-Adresse https://zuhause.zuhause-worker.workers.dev/heizung
 var ASCHE={ URL:"https://steffgrosjean--6a065972ca1011f18c2a1607ee4eb77e.web.val.run", CH:172428, MAX_TAGE:150, _t:0, _laden:null };
 ASCHE.folgetag=function(ymd){ var d=new Date(ymd+"T12:00:00"); d.setDate(d.getDate()+1); return ymdLocal(d); };
 ASCHE.fmtTag=function(ymd){ var d=new Date(ymd+"T12:00:00"); return ["So","Mo","Di","Mi","Do","Fr","Sa"][d.getDay()]+" "+d.getDate()+"."+(d.getMonth()+1)+"."; };
@@ -3598,10 +3599,10 @@ function pumpPauseGeschaetzt(ff){ var dp=zaehlerDeltas(ff,"field3","field2",1), 
     if(luecke!==null) best=Math.round(luecke*60+30); }
   return best; }
 // Exakt gemessene Pausen: Der Pumpwerk-Logger misst jede Pause zwischen zwei Einschaltungen auf die Millisekunde und meldet sie
-// ueber den HausBroker (MQTT) und dessen Bridge an Val Town (pumpwerk.ts, scripts/valtown_pumpwerk/). Gibt es im Zeitraum
+// ueber den HausBroker (MQTT) und dessen Bridge an den Server (pumpwerk.ts, cloudflare/src/pumpwerk.ts; bis 12/2026 Val Town). Gibt es im Zeitraum
 // mindestens eine gemessene Pause, ersetzt sie die Schaetzung; sonst (keine Messung, Val Town nicht erreichbar) bleibt die Schaetzung.
 // Grenze: Waehrend der Logger oder die Bridge nicht lief, fehlen Ereignisse - die kuerzeste gemessene Pause kann dann zu lang sein.
-var PUMPWERK_EREIGNISSE={ URL:"https://steffgrosjean--b64bf86edc6c11f186431607ee4eb77e.web.val.run" };
+var PUMPWERK_EREIGNISSE={ URL:"https://zuhause.zuhause-worker.workers.dev/pumpwerk" };
 // Ereignisse des Zeitraums {von, bis} (ms) holen -> { ereignisse:[...], zusammenfassung:{pause_min_s,...} } oder null
 // Bewusst ohne j()/Offline-Cache (jeder Zeitraum waere eine eigene Cache-Abfrage) und mit Zeitlimit: Antwortet Val Town nicht
 // innerhalb von 4 s, werden die Kacheln und Grafiken trotzdem gezeichnet (dann mit der Schaetzung).
@@ -4500,7 +4501,7 @@ var PI={ URL:"http://192.168.0.50:8080/" };
    (hoechstens alle 30 min) bei Val Town geraete.ts - zusammen mit groben Angaben (Browser, Betriebssystem, App oder Browser,
    Bildschirm, Sprache). Keine IP-Adresse, keine Namen. Das Info-Fenster zeigt die Zahlen und, wenn das Passwort (asche_token)
    auf diesem Geraet eingegeben ist, die Liste der Geraete - so sieht man, ob immer dasselbe Geraet kommt (gleiche Kennung). */
-var GERAETE={ URL:"https://steffgrosjean--ae5b8286cb0111f1b6391607ee4eb77e.web.val.run", ID_KEY:"zuhause_geraet_id", PING_KEY:"zuhause_ping_t", PING_MIN:30 };
+var GERAETE={ URL:"https://zuhause.zuhause-worker.workers.dev/geraete", ID_KEY:"zuhause_geraet_id", PING_KEY:"zuhause_ping_t", PING_MIN:30 };
 GERAETE.id=function(){ var id=lsGet(GERAETE.ID_KEY); if(id && /^[a-f0-9]{16,32}$/.test(id)) return id;
   try{ var a=new Uint8Array(8); (window.crypto||window.msCrypto).getRandomValues(a);
     id=Array.prototype.map.call(a,function(b){ return ("0"+b.toString(16)).slice(-2); }).join(""); }catch(e){ id=null; }
