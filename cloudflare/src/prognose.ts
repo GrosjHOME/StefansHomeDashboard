@@ -1,5 +1,5 @@
 // PV-Morgenprognose fuer das Dashboard (Cloudflare Worker "zuhause", Pfad /prognose; bis 12/2026 Val Town,
-// Datei prognose.ts). Einrichtung: README, Abschnitt "PV-Morgenprognose (Val Town)".
+// Datei prognose.ts). Einrichtung: README, Abschnitt "PV-Morgenprognose (Cloudflare)".
 //
 // Jeden Morgen um 06:00 (Datei morgens.ts, Cron) wird die PV-Leistung fuer den ganzen Tag
 // in 15-min-Schritten berechnet und eingefroren (Blob "pv_prognose_YYYY-MM-DD"). Das Dashboard

@@ -1,5 +1,6 @@
 // Probelauf und Mail-Test des Waechters (nur mit Token X-Asche-Token = ASCHE_TOKEN):
-//   POST /waechter            Probelauf: rechnet alles, liefert das Ergebnis als JSON, sendet KEINE Mail, merkt sich nichts
+//   POST /waechter            Probelauf: rechnet alles, liefert das Ergebnis als JSON, sendet KEINE Mail und aendert den Stoerungsstatus nicht
+//                             (Tages-Caches und Asche-Prognose schreibt er wie jeder Lauf)
 //   POST /waechter?mailtest=1 schickt eine Test-Mail (prueft RESEND_API_KEY und WAECHTER_MAIL_AN)
 // Der echte Lauf kommt nur vom Cron (index.ts), und nur wenn WAECHTER_AN = "1" gesetzt ist.
 

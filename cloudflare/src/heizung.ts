@@ -1,6 +1,6 @@
 // Von Hand eingetragene Werte der Holzschnitzelheizung (Cloudflare Worker "zuhause", Pfad /heizung; bis 12/2026 Val Town,
 // Datei heizung.ts, frueher asche.ts): Asche-Leerungen sowie Auffuellen des Schnitzel-Bunkers und Lager.
-// Einrichtung: README, Abschnitte "Asche-Prognose (Val Town)" und "Schnitzel-Prognose (Val Town)".
+// Einrichtung: README, Abschnitte "Asche-Prognose (Cloudflare)" und "Schnitzel-Prognose (Cloudflare)".
 //
 // Das Dashboard schaetzt aus der Brennzeit, wann die Aschebox voll ist. Dazu muss es wissen, wann sie
 // zuletzt geleert wurde und wie voll sie dabei war (man leert nicht immer bei 100 %) - das traegt man

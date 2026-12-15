@@ -6,11 +6,11 @@
 //    Die Heizung nur in der Heizsaison (Okt-Apr), sonst "Sommerpause".
 //  - ist der Kessel oben noch warm (Kanal 172428, field1 >= KESSEL_MIN)? Nur in der Heizsaison;
 //    Lesefehler der Fuehler (0.0, -127) zaehlen nicht.
-//    ID.3-Kanal veraltet = der Tibber-Poller (id3.ts im selben Val) laeuft nicht, z. B. Token-Kette gerissen.
+//    ID.3-Kanal veraltet = der Tibber-Poller (auf dem Pi, Repo HausBroker) laeuft nicht, z. B. Token-Kette gerissen.
 //  - sendet der Pumpwerk-Logger noch (Kanal 3484334, jede Minute) und meldet das Pumpwerk eine Stoerung
 //    (field6 = 1, Kontakt offen)? Der Kanal ist privat: Lese-Key in der Umgebungsvariablen PUMPWERK_READ_KEY.
 //  - meldet die PV-Steuerung die SD-Karte als OK (Kanal 172430, field7 = 1)?
-//  - ist die PV-Morgenprognose von heute um 06:00 entstanden (prognose.ts/morgens.ts im selben Val)?
+//  - ist die PV-Morgenprognose von heute um 06:00 entstanden (prognose.ts/morgens.ts im selben Worker)?
 //  - muss der 20-m3-Schnitzel-Bunker in den naechsten SCHNITZEL_VORLAUF Tagen aufgefuellt werden (Rest unter 10 %)?
 //    Gleiche Rechnung wie im Dashboard (Heizung -> Schnitzel-Bunker): Auffuellungen aus dem Blob "schnitzel_daten"
 //    (heizung.ts), Austragung (field6) je Tag aus Kanal 172428, im Blob "schnitzel_tage" gemerkt. Nur in der Heizsaison.
@@ -462,7 +462,8 @@ async function pruefen(alt: Status): Promise<Record<string, string>> {
   return p;
 }
 
-// trocken = Probelauf: rechnet und liefert das Ergebnis, schickt aber keine Mail und merkt sich keinen Status
+// trocken = Probelauf: rechnet und liefert das Ergebnis, schickt aber keine Mail und aendert den Stoerungsstatus nicht
+// (die Tages-Caches und die Asche-Prognose werden wie bei jedem Lauf geschrieben)
 export async function waechter(trocken = false) {
   tagCache.clear(); wetterCache = null;   // falls die Laufzeit warm bleibt: jeder Lauf holt frisch
   const alt = ((await blob.getJSON(STATUS_KEY).catch(() => undefined)) as Status | undefined) ??

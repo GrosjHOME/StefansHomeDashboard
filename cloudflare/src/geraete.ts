@@ -1,5 +1,5 @@
 // Geraete-Zaehler des Dashboards (Cloudflare Worker "zuhause", Pfad /geraete; bis 12/2026 Val Town, Datei geraete.ts).
-// Einrichtung: README, Abschnitt "Geraete-Zaehler (Val Town)".
+// Einrichtung: README, Abschnitt "Geraete-Zaehler (Cloudflare)".
 //
 // Jedes Geraet (Browser) bekommt im Dashboard eine zufaellige Kennung (localStorage) und meldet sich damit beim Oeffnen
 // (hoechstens alle 30 min). Hier wird gezaehlt, wie viele verschiedene Geraete das Dashboard benutzen. Gespeichert werden

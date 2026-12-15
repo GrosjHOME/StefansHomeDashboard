@@ -5,7 +5,7 @@
 // schickt diese Ereignisse gebuendelt hierher (POST). Hier landet jedes Ereignis als eine Zeile in SQLite, das
 // Dashboard liest sie (GET). ThingSpeak laeuft unveraendert weiter; das hier ist eine Ergaenzung, kein Ersatz.
 //
-// Einrichtung: Umgebungsvariable PUMPWERK_TOKEN im Val setzen (ein langes Zufallspasswort, z. B. `openssl rand -hex 24`);
+// Einrichtung: Secret PUMPWERK_TOKEN im Worker setzen (`npx wrangler secret put PUMPWERK_TOKEN`; ein langes Zufallspasswort, z. B. `openssl rand -hex 24`);
 // dasselbe Passwort kommt als PUMPWERK_TOKEN in /etc/hausbroker/bridge.env auf dem Pi. Siehe HausBroker-README.
 //
 // Speicher: SQLite-Tabelle "pumpwerk_ereignis" (D1-Datenbank des Workers), eine Zeile je Ereignis:

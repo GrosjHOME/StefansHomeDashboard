@@ -11,7 +11,7 @@ aktualisiert sich im Takt des jeweiligen Loggers (die Seite lernt je Gerät aus 
 **Inhalt:** [Ansichten](#ansichten) · [Datenfluss](#datenfluss) ·
 [Projektstruktur](#projektstruktur) · [ThingSpeak-Kanäle](#thingspeak-kanäle) ·
 [Deployment](#deployment) · [Als App installieren](#als-app-installieren-pwa) · [Android-Widget](#android-widget-32) · [PV-Anteil am Laden](#pv-anteil-am-laden) ·
-[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-val-town) · [ID.3-Ladezustand (Tibber-Poller)](#id3-ladezustand-tibber-poller) ·
+[PV-Morgenprognose](#pv-morgenprognose-cloudflare) · [Asche-Prognose](#asche-prognose-cloudflare) · [Schnitzel-Prognose](#schnitzel-prognose-cloudflare) · [Geräte-Zähler](#geräte-zähler-cloudflare) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-pi-skript) · [ID.3-Ladezustand (Tibber-Poller)](#id3-ladezustand-tibber-poller) ·
 [Nutzung](#nutzung) · [Herkunft](#herkunft)
 
 ## Ansichten
@@ -23,7 +23,7 @@ aktualisiert sich im Takt des jeweiligen Loggers (die Seite lernt je Gerät aus 
 | 🚗&nbsp;**Wallbox** | Zwei Gruppen mit eigener Aktualität: **Wallbox** (Ladeleistung, PV-Ladevorgabe, Ladestrom-Vorgabe mit den Grenzen 6 A und 16 A gestrichelt, **Phasen** – 1- oder 3-phasig, Verbindung, geladene Menge) und **Auto** (VW ID.3 via Tibber: Ladezustand, Ziel, Reichweite, Verbindung = Stecker + Ladestatus, Restladezeit) · Verläufe · in der Grafik Ladestrom-Vorgabe ist die Linie orange = 1-phasig, blau = 3-phasig, grau = lädt nicht. **Eingänge:** Die Kachel zeigt, ob einer der fünf digitalen Eingänge der Wallbox den Strom begrenzt («Strom −100 % (IN5 Stromlimit 0 %)», rot) oder das Laden sperrt, sonst «keine Begrenzung» (grün). Die Werte meldet die Steuerung kodiert in Feld 2 (Kodierung im README von WallboxWeidmuller, Abschnitt «Digitale Eingänge der Wallbox»); die Funktion der fünf Eingänge steht in `WB_EINGAENGE` in `dashboard/index.html` und ist bei einer Änderung in der Wallbox-Konfiguration nachzuführen. **Phasen:** Meldet die Steuerung die Phasenzahl in Feld 2 (Phasenzahl ist der Anteil unter 10 des kodierten Werts), gilt diese. Sonst leitet das Dashboard sie her: Die Regelung (Repo WallboxWeidmuller) rechnet den Ladestrom (Feld 6) je nach Phasen anders aus der geglätteten Leistung (Feld 7); welche Rechnung Feld 6 trifft, ist die Phasenzahl, und zieht das Auto mehr, als 1-phasig geht, ist es 3-phasig. Die Werte der Regelung stehen an einer Stelle, `WB_REGEL` in `dashboard/index.html`, und müssen bei einer Änderung in `Config.h` der Wallbox nachgeführt werden **Veraltete Daten:** Schreibt die Steuerung nicht mehr in den Kanal (dort stehen dann nur noch die stündlichen HSH-Einträge), zeigt die Gruppe Wallbox die letzten bekannten Werte (bis 300 Einträge zurück) und ein rotes «⚠ veraltet – Stand vor …» ab 20 min Alter, statt leerer Kacheln. · **PV-Anteil am Laden** je Ladevorgang und Monat (siehe [PV-Anteil am Laden](#pv-anteil-am-laden)) |
 | 🔥&nbsp;**Heizung** | **Kessel & Schnitzel** (Symbol: 🔥 Flamme = Feuer brennt, glühende Kohle = nur noch Glut; Kessel oben/mitte (unter Kessel oben Min/Max seit dem letzten Reset an der Steuerung; der Logger sendet beide abwechselnd in Feld 5), Abgas, Schnitzel-Füllstand, Temperatur vor dem Bunker) mit Veraltet-Warnung nur in der Heizsaison (Okt–Apr, sonst „Sommerpause") · **Brennbetrieb im Zeitraum**: Heizzyklen, Gluterhaltung (Glutstösse), Brennzeit, Ø Heizzyklus mit der **kürzesten Pause** darunter (vom Ende des Feuers bis zum Start des nächsten Heizzyklus; Feuer aus = Ende des Abgas-Hochplateaus, das Abgas liegt mehr als 15 K unter der Spitze des Zyklus, eine Doppelspitze bleibt ein Feuer; Start = Abgas mehr als 30 K über Kessel oben. Nicht das Zyklusende unter 20 K – das liegt bei dieser Heizung fast am Talboden kurz vor dem nächsten Start. Glutstösse zählen nicht, ein beim Zeitraumbeginn schon laufender Zyklus auch nicht), **Austragung** (h) und **Störungszeit Austragung** (min), **Auslastung** = Brennanteil des Zeitraums, direkt aus den Heizungsdaten gerechnet (in Klammern vorübergehend der Wert des ThingSpeak-Skripts „TS" zum Gegenprüfen) (**Brennzeit** = Beginn bis Feuer aus, das Auskühlen des Abgases zählt nicht; bei Kälte beginnt ein neuer Zyklus auch ohne Abkühlen unter Kessel + 20 K – siehe [Brennzeit und Auslastung](#brennzeit-und-auslastung). Zählung der Heizzyklen wie in HeizungTiba `docs/Heizzyklen-Auswertung-2010-2026.xlsx`: Abgas − Kessel > 30 K bis < 20 K, ab 60 s und 45 K, unter 5 min = Glutstoss; bei heissem Kessel zusätzlich Abgas-Sprung ab 30 K, der binnen 5 min abklingt) · **Heizzyklen & Gluterhaltung** (gestapelte Balken: unten Heizzyklen, oben Glutstösse, gezählt wie die Kennzahlen; Umschalter wie die PV-Energie: **Tage** = letzte 30 Tage je Tag, **Monate** = September bis Mai einer wählbaren Heizsaison, **Saisons** = je Heizsaison 1.9.–31.5.; bei Monaten und Saisons **Ø je Tag**, damit angebrochene und kurze Monate vergleichbar sind, Summen im Tooltip; blaue Linie rechts = **Heizzyklen je Heizgradtag** (20/12), zeigt, ob die Heizung bei gleicher Kälte öfter taktet – je Tag ab 2, je Monat/Saison ab 10 Heizgradtagen. Rot gestrichelt ganz rechts die **Ø Aussentemperatur** (Tagesmittel von Open-Meteo, bei Monaten und Saisons gemittelt über die gezählten Tage), auch im Tooltip und in der Notiz unter der Grafik. Violette Rauten mit gestrichelter Linie markieren die **Programmversionen** der Heizungssteuerung (Repo HeizungTiba, «Heizung Release note.txt», massgebend ist das Datum dort; nur Änderungen, die das Brennverhalten betreffen können) – der Tooltip nennt Version, Datum und Änderung, mehrere Versionen im selben Balken stehen als Zahl neben der Raute; bei Saisons zählt der Sommer zur folgenden Saison. Neue Versionen in `HEIZ_VERSIONEN` in `dashboard/index.html` nachführen. Die laufende Saison holt die Ansicht selbst, frühere Saisons der Knopf «Saison … laden» einmal (grosser Download), danach stehen sie auch in der Saison-Bilanz; Tageswerte im Browser, `hz_tag4_…` mit Glutstoss-Zählung `glut`, ältere Einträge ohne sie werden dafür einmal neu geholt) · Verläufe, darunter die **Temperatursteigung** (°C pro Minute von Kessel oben und mitte, über 6 min geglättet; Lesefehler der Fühler wie 0.0 oder -127 werden herausgefiltert) und der **Füllstand mit der Schnitzel-Austragung** (Feld 6 des Loggers: hellgrüner Streifen unten = Automatik an, blauer Bereich = Austragung läuft, Höhe = Füllmodus wenig/normal/viel, violett = von Hand, rot = Störung) · **Aschebox**: geschätzter Füllstand und voraussichtlicher Leerungstag aus der Brennzeit (Kapazität aus den eingetragenen Leerungen, Verbrauch voraus aus der Temperaturprognose), Knopf **Asche geleert** · **Schnitzel-Bunker** (20 m³): Füllstand aus der Laufzeit der Austragung, voraussichtlicher Tag zum Auffüllen (bei 10 %), Lagerbestand (80 m³), Knöpfe **Bunker aufgefüllt** und **Lager gefüllt** · darunter der **Verlauf** mit Umschalter *Asche / Schnitzel-Bunker / Lager / Saison* (letzte Leerungen, Auffüllungen, Lager-Einträge bzw. die **Saison-Bilanz** mit Vergleich zu früheren Wintern) · **🧹 Kessel-Reinigung**: Abgas-Spitze der Heizzyklen jetzt, nach und vor der letzten Reinigung, Anstieg seither (grün bis +20 K, orange bis +30 K, ab +30 K «Reinigung empfohlen»), ab 5 Tagen nach der Reinigung die Schätzung, wann +30 K erreicht sind; Grafik der letzten 30 Tage mit Raute am Reinigungstag; Knopf **Kessel gereinigt** (siehe [Kessel-Reinigung](#kessel-reinigung)) |
 | 💧&nbsp;**Boiler** | Temperaturen Mitte/Unten mit den Schaltschwellen der Steuerung (Laden ein < 45 °C, aus > 58 bzw. 63 °C) · **Temperatursteigung** (°C pro Minute, über 20 min geglättet: Aufheizen, Auskühlen, Warmwasser-Entnahme) · Ladeleistung gegen Einschaltschwelle und PV · geladene Menge · **PV-Anteil Boiler** (Umschalter **Tage / Monate / Jahre** wie beim PV-Anteil am Laden: kWh fürs Warmwasser, gestapelt grün aus PV und orange Netz, Tooltip mit Anteil und Ladezeit, oben laufender Monat und letzte 30 Tage; Schätzung ohne Hauszähler: der Boiler hat Vorrang vor der Wallbox, vom PV-Strom geht zuerst die an der Wallbox eingestellte Hausreserve ab; Tageswerte im Browser `boi_tag1_…`, bis 70 fehlende Tage holt die Ansicht selbst, sonst der Knopf «Jahr … laden»; die Jahresauswahl reicht bis zum Anlegen des Boiler-Kanals) · **PV-Abfrage der Steuerung** (Status der PV-Abfrage des Boiler-Arduinos: Statuscode, Lesefehler seit dem Start, PV-Wert, mit dem die Steuerung rechnet; Diagramm mit rotem Band bei fehlgeschlagener Abfrage, siehe Repo `Boiler_A`) |
-| 🚰&nbsp;**Pumpwerk** | Frischwasser-Pumpwerk (Biral HPE Combo, Arduino-Logger im Repo `PumpwerkBiral`): Pumpenzustand in vier Stufen (**Ein** = gerade gestartet, **Läuft**, **Aus** = gerade ausgegangen, **Steht**; aus Signal und Zählern der letzten Minute abgeleitet), das Symbol im Titel folgt dem Zustand (**grün = Ein/Läuft**, **blau = Aus/Steht**, **rot = Störung**, grau = keine aktuellen Daten), Störung, Einschaltungen und Laufzeit heute und gesamt (Verschleiss), Störzeit · Zeitraum-Kennzahlen zur Schalthäufigkeit: **Max. Starts pro Stunde**, **Ø Laufdauer je Start**, **Kurzläufe unter 30 s** (Anteil der Starts, bei denen die Pumpe insgesamt weniger als 30 s lief; ein Lauf über eine Minutengrenze zählt als ein Lauf) und **Kürzeste Pause** (exakt gemessen: der Logger misst jede Pause auf die Millisekunde und meldet sie über den HausBroker an Val Town `pumpwerk.ts`; ohne Messung im Zeitraum eine Schätzung aus den Minutenwerten, die Zusatzzeile sagt, was gilt) · **Tagesübersicht** der letzten 14 Tage (je Tag Starts, Laufzeit, Ø Laufdauer je Start, Max. Starts pro Stunde, Anteil Kurzläufe, Nachtstarts 0–5 Uhr; unabhängig vom gewählten Zeitraum) · **Einschaltungen & Laufzeit** (Umschalter wie die Heizzyklen: **Tage** = letzte 30 Tage je Tag, **Monate** eines wählbaren Kalenderjahres und **Jahre** als Ø je Tag; gestapelt unten blau die Läufe, oben orange die Kurzläufe unter 30 s, grüne Linie rechts = Laufzeit in Minuten je Tag; Tooltip mit Nachtstarts 0–5 Uhr, ab 10 orange, ab 20 rot; Tageswerte im Browser `pw_tag1_…`, nie vor dem Anlegen des Kanals, die Jahresauswahl reicht ebenso weit; fehlen höchstens 70 Tage, holt die Ansicht sie selbst, sonst der Knopf «Jahr … laden») · Grafiken: **Laufsekunden pro Minute** (aus den sekundengenauen Zählern, mit Markern für Einschaltungen), Laufzeit heute, **Laufzeit je Lauf** (Liniengrafik: ein Punkt je Lauf, direkt verbunden, rot gestrichelte Linie bei 30 s) und dieselbe Grafik **mit Pumpenstatus** (blasser Streifen = Pumpe läuft, aus den Zählern berechnet), Einschaltungen heute, Störung, Gesamt (Laufzeit + Einschaltungen) |
+| 🚰&nbsp;**Pumpwerk** | Frischwasser-Pumpwerk (Biral HPE Combo, Arduino-Logger im Repo `PumpwerkBiral`): Pumpenzustand in vier Stufen (**Ein** = gerade gestartet, **Läuft**, **Aus** = gerade ausgegangen, **Steht**; aus Signal und Zählern der letzten Minute abgeleitet), das Symbol im Titel folgt dem Zustand (**grün = Ein/Läuft**, **blau = Aus/Steht**, **rot = Störung**, grau = keine aktuellen Daten), Störung, Einschaltungen und Laufzeit heute und gesamt (Verschleiss), Störzeit · Zeitraum-Kennzahlen zur Schalthäufigkeit: **Max. Starts pro Stunde**, **Ø Laufdauer je Start**, **Kurzläufe unter 30 s** (Anteil der Starts, bei denen die Pumpe insgesamt weniger als 30 s lief; ein Lauf über eine Minutengrenze zählt als ein Lauf) und **Kürzeste Pause** (exakt gemessen: der Logger misst jede Pause auf die Millisekunde und meldet sie über den HausBroker an den Cloudflare Worker (`/pumpwerk`); ohne Messung im Zeitraum eine Schätzung aus den Minutenwerten, die Zusatzzeile sagt, was gilt) · **Tagesübersicht** der letzten 14 Tage (je Tag Starts, Laufzeit, Ø Laufdauer je Start, Max. Starts pro Stunde, Anteil Kurzläufe, Nachtstarts 0–5 Uhr; unabhängig vom gewählten Zeitraum) · **Einschaltungen & Laufzeit** (Umschalter wie die Heizzyklen: **Tage** = letzte 30 Tage je Tag, **Monate** eines wählbaren Kalenderjahres und **Jahre** als Ø je Tag; gestapelt unten blau die Läufe, oben orange die Kurzläufe unter 30 s, grüne Linie rechts = Laufzeit in Minuten je Tag; Tooltip mit Nachtstarts 0–5 Uhr, ab 10 orange, ab 20 rot; Tageswerte im Browser `pw_tag1_…`, nie vor dem Anlegen des Kanals, die Jahresauswahl reicht ebenso weit; fehlen höchstens 70 Tage, holt die Ansicht sie selbst, sonst der Knopf «Jahr … laden») · Grafiken: **Laufsekunden pro Minute** (aus den sekundengenauen Zählern, mit Markern für Einschaltungen), Laufzeit heute, **Laufzeit je Lauf** (Liniengrafik: ein Punkt je Lauf, direkt verbunden, rot gestrichelte Linie bei 30 s) und dieselbe Grafik **mit Pumpenstatus** (blasser Streifen = Pumpe läuft, aus den Zählern berechnet), Einschaltungen heute, Störung, Gesamt (Laufzeit + Einschaltungen) |
 | 🗓️&nbsp;**Nutzung** | 7-Tage-Solarprognose (Open-Meteo, stündlich an den letzten 14 Tagen kalibriert, heute mit Nowcast) · Tageskarten mit Empfehlungen für Waschmaschine (Programme Normal 1 h 05 / Wolle 2 h / Eco 3 h – pro Tag das längste, das ins Solarfenster passt; Normal und Wolle mit geschätzten Verbrauchswerten), Geschirrspüler, Tumbler, Auto und Boiler · Knopf **Details** je Tag: Überschuss mit Geräteschwellen und Startfenster je Programm im Tagesverlauf (nach Gerät gruppiert, mit Symbolen 🧺 🍽️ 🌀) |
 
 **Zeitraum:** Oben rechts wählt man in PV, Wallbox, Heizung, Boiler und Pumpwerk zwischen **3 h**, **Heute** (ab Mitternacht), **24 h** und dem Knopf **7 Tage ▾** mit Auswahlmenü (**10 min**, **1 h**, **3 h**, **6 h**, **12 h**, **3 T** und – unter dem Strich – **Heute**, **24 h**, **7 Tage**; der Knopf zeigt zuletzt gewählten Eintrag). Der gewählte Zeitraum **bleibt beim Wechsel zwischen den Tabs erhalten**. Der Knopf **📅** öffnet ein Feld für einen **freien Zeitraum**: Startdatum, Startzeit und Dauer (10 min, 1 h, 3 h, 6 h, 12 h, 24 h, 3 Tage oder 7 Tage – wie im Auswahlmenü), mit **Anzeigen** übernehmen. Der Zeitraum gilt für alle Grafiken und Zeitraum-Kennzahlen des Tabs (ThingSpeak liefert je Abfrage höchstens 8000 Einträge: **7 Tage** werden darum in Tagesfenstern geholt – abgeschlossene Tage bleiben im Speicher, beim Aktualisieren kommt nur der laufende Tag neu –, der freie Zeitraum in 3-Tage-Fenstern; vergangene freie Zeiträume bleiben im Speicher). Die Übersicht und der Tab Nutzung haben keinen Zeitraum (Nutzung ist eine Prognose).
@@ -32,61 +32,111 @@ aktualisiert sich im Takt des jeweiligen Loggers (die Seite lernt je Gerät aus 
 
 ## Datenfluss
 
-```text
-Arduino-Steuerungen ──────────────────────────┐
-(PV, Wallbox, Heizung, Boiler, Pumpwerk)      │
-                                              ├──> ThingSpeak ──┐
-VW ID.3 ──> Tibber ──> Val Town ──────────────┘                 │
-            (Data API) (alle 15 min)                            │
-                                                                ├──> Dashboard (GitHub Pages)
-Open-Meteo (Einstrahlung, Wetter) ──────────────────────────────┤
-                                                                │
-Val Town Blob-Speicher <────────────────────────────────────────┘
-(Morgenprognose, Einträge der Heizung, Wächter-Status, Geräte-Zähler)
+Das System hat zwei Hälften: den **Weg der Messwerte** (Arduino-Steuerungen, Raspberry Pi «HausBroker», ThingSpeak) und den
+**Weg über den Cloudflare Worker** (Einträge von Hand, Pumpwerk-Ereignisse, Wächter, Monatsbericht, Dashboard).
+
+**1. Messwerte und Raspberry Pi**
+
+```mermaid
+flowchart LR
+  TI["Tibber<br/>(VW ID.3)"]
+  TS1[("ThingSpeak<br/>ID.3-Kanal")]
+  ARD["Arduino-Steuerungen<br/>PV · Wallbox · Heizung<br/>Boiler · Pumpwerk"]
+  TS2[("ThingSpeak<br/>Kanäle der Steuerungen")]
+  CFW["Cloudflare Worker<br/>zuhause"]
+
+  subgraph PI["HausBroker (Raspberry Pi, Heimnetz)"]
+    direction TB
+    TP["Tibber-Poller<br/>alle 5 min"]
+    MQ["Mosquitto<br/>MQTT-Broker"]
+    BR["Bridge"]
+    LG["Logger<br/>SQLite auf USB-Stick"]
+  end
+
+  TI --> TP
+  TP --> TS1
+  TP -->|"haus/auto/…"| MQ
+  ARD <-->|"MQTT"| MQ
+  ARD -->|"Messwerte"| TS2
+  MQ --> LG
+  MQ <--> BR
+  BR -->|"Pumpwerk-Ereignisse"| CFW
+  CFW -->|"Asche-Prognose"| BR
 ```
 
-Zusätzlich gibt es einen **lokalen Weg** für das Pumpwerk (und weitere Steuerungen) ohne ThingSpeak:
+Die Steuerungen schreiben ihre Werte weiter direkt nach ThingSpeak und melden sie zusätzlich per MQTT an den HausBroker (Repo
+[HausBroker](https://github.com/GrosjHOME/HausBroker)). Der Pi sammelt alles im **Logger** (SQLite auf einem USB-Stick) und
+gibt Werte zwischen den Steuerungen weiter (Wallbox und Boiler lesen die PV-Leistung lokal, die Heizung die Asche-Prognose). Der
+**Tibber-Poller** holt den Ladezustand des VW ID.3 und schreibt ihn in den ID.3-Kanal und nach MQTT. Die **Bridge** meldet jedes
+Ein- und Ausschalten des Pumpwerks (mit der auf die Millisekunde gemessenen Pause bzw. Laufzeit) gebündelt an den Worker und holt von dort
+die Asche-Prognose für die Austragungssteuerung. ThingSpeak läuft unverändert weiter; fehlt der exakte Pumpwerk-Wert, zeigt das
+Dashboard die bisherige Schätzung.
 
-```text
-Pumpwerk-Logger ──MQTT──> HausBroker (Raspberry Pi) ──Bridge, HTTPS──> Val Town (pumpwerk.ts, SQLite) ──> Dashboard
-(misst jede Pause           Mosquitto im Heimnetz                       eine Zeile je Ein-/Ausschalten
- auf die Millisekunde)
+**2. Cloudflare Worker, Dashboard und E-Mail**
+
+```mermaid
+flowchart LR
+  SRC[("ThingSpeak und Open-Meteo<br/>Messwerte, Wetter")]
+  DB["Dashboard<br/>GitHub Pages · PWA · Android-Widget"]
+  MB["Monatsbericht<br/>Raspberry Pi, Timer"]
+  BRI["Bridge<br/>Raspberry Pi"]
+  RS["Resend<br/>E-Mail an dich"]
+
+  subgraph CF["Cloudflare Worker zuhause"]
+    direction TB
+    KV["/heizung · /geraete · /prognose<br/>Speicher: KV"]
+    D1["/pumpwerk<br/>Speicher: D1"]
+    WA["Wächter<br/>Cron alle 30 min"]
+  end
+
+  SRC --> DB
+  SRC --> WA
+  SRC --> MB
+  KV <-->|"Einträge, Geräte, Prognose"| DB
+  D1 -->|"Pumpwerk-Ereignisse"| DB
+  BRI -->|"Ereignisse"| D1
+  KV -->|"Asche-Prognose"| BRI
+  WA <--> KV
+  KV --> MB
+  WA -->|"Störungs-Mail"| RS
+  MB -->|"Monatsbericht"| RS
 ```
 
-Der Logger meldet jedes Ein- und Ausschalten mit der exakt gemessenen Pause bzw. Laufzeit an den HausBroker (Repo
-[HausBroker](https://github.com/GrosjHOME/HausBroker)); dessen Bridge gibt die Ereignisse gebündelt an `pumpwerk.ts` weiter, das
-sie in SQLite speichert. Das Dashboard liest sie von dort (Kachel «Kürzeste Pause» im Pumpwerk-Tab). ThingSpeak läuft
-unverändert weiter; fehlt der exakte Wert, zeigt das Dashboard die bisherige Schätzung.
+Das Dashboard liest ThingSpeak und Open-Meteo direkt und ruft nur den Worker auf (`/prognose`, `/heizung`, `/geraete`, `/pumpwerk`).
+Geschrieben wird vom Dashboard nur in `/heizung` (Asche-Leerungen, Bunker, Lager, Reinigungen; mit Token) und `/geraete` (Meldung des Geräts).
+Der **Wächter** im Worker liest ThingSpeak, Open-Meteo und die Einträge der Heizung und schickt bei Störungen eine E-Mail über Resend.
+Der **Monatsbericht** läuft nicht im Worker, sondern auf dem Pi (die kostenlose Stufe erlaubt dem Worker zu wenig Rechenzeit) und holt
+dieselben Quellen. Was jede Datei **liest** und **schreibt**, steht in der Tabelle weiter unten.
 
-Der Pfeil zum **Blob-Speicher** gilt in beide Richtungen: Das Dashboard liest von dort
-die PV-Morgenprognose sowie die Einträge der Heizung (Asche-Leerungen, Auffüllen des Schnitzel-Bunkers, Lager) und
-schreibt neue Einträge zurück (mit Token). Der Wächter im Val liest ThingSpeak und die Einträge der Heizung und
-schickt bei Störungen eine E-Mail. Was jede Datei im Val **liest** und **schreibt**, steht in der Tabelle unten.
+### Cloudflare Worker (Nachfolger von Val Town)
 
-### Cloudflare Worker (Nachfolger von Val Town, im Aufbau)
+Val Town ist seit dem **10.12.2026 schreibgeschützt** (Code und Einstellungen lassen sich nicht mehr ändern) und schaltet am
+**10.1.2027** ab. Alles, was Dashboard und HausBroker-Bridge von aussen erreichen müssen, läuft deshalb in **einem Cloudflare
+Worker** (Ordner `cloudflare/`, Name `zuhause`); die Schnittstellen sind dieselben wie bei Val Town, nur die Adressen sind neu:
 
-Val Town ist ab **10.12.2026 schreibgeschützt** (Code und Einstellungen lassen sich nicht mehr ändern). Was Dashboard und
-HausBroker-Bridge von aussen erreichen müssen, zieht deshalb in **einen Cloudflare Worker** um (Ordner `cloudflare/`,
-Name `zuhause`); die Schnittstellen bleiben gleich, nur die Adressen ändern sich:
-
-| Pfad | vorher (Val Town) | Speicher |
+| Pfad | früher (Val Town) | Speicher |
 |---|---|---|
 | `/heizung` | `heizung.ts` – Asche-Leerungen, Schnitzel-Bunker/Lager, Kessel-Reinigungen, Asche-Prognose | Workers KV |
 | `/pumpwerk` | `pumpwerk.ts` – Pumpwerk-Ereignisse der Bridge | D1 (SQLite) |
 | `/geraete` | `geraete.ts` – Geräte-Zähler | Workers KV |
 | `/prognose` | `prognose.ts` + `morgens.ts` – PV-Morgenprognose (Zeitplan 04–08 UTC stündlich) | Workers KV |
-| `/import` | – einmalige Übernahme der Daten von Val Town | – |
+| `/waechter` | `waechter.ts` – E-Mail bei Störungen (Cron alle 30 min; `POST /waechter` mit Token ist ein Probelauf) | Workers KV |
+| `/import` | – einmalige Übernahme der Daten von Val Town (abgeschlossen) | – |
 
-**Stand 15.12.2026:** Der Worker läuft unter `https://zuhause.zuhause-worker.workers.dev`, KV und D1 sind angelegt, die Secrets
-gesetzt und die Daten von Val Town übernommen (Heizung, 11'248 Pumpwerk-Ereignisse, 72 Prognose-Tage, Geräte-Zähler; geprüft: gleich
-viele Einträge und gleiche Inhalte). **Umgestellt** ist das Dashboard bei `/pumpwerk`, `/geraete` und `/prognose`. **Noch auf Val Town:**
-`/heizung` (Leerungen, Bunker, Lager, Reinigungen, Asche-Prognose) und die HausBroker-Bridge: Der Wächter auf Val Town liest die
-Leerungen und den Schnitzel-Bunker aus dem dortigen Speicher und liefert daraus die Asche-Prognose. Heizung und Bridge ziehen deshalb
-erst mit dem Wächter um. Beim Umschalten der Bridge (`PUMPWERK_URL` in `/etc/hausbroker/bridge.env`) einmal `/import?neu=1` wiederholen,
-damit die Ereignisse nachgezogen werden, die inzwischen noch auf Val Town ankamen.
+Der Worker läuft unter `https://zuhause.zuhause-worker.workers.dev`. **Stand 15.12.2026:** Die Daten sind von Val Town übernommen
+(Heizung, 11'248 Pumpwerk-Ereignisse, 72 Prognose-Tage, Geräte-Zähler; geprüft: gleich viele Einträge, gleiche Inhalte), das Dashboard
+und die HausBroker-Bridge (`HEIZUNG_URL`, `PUMPWERK_URL` in `/etc/hausbroker/bridge.env`) zeigen auf den Worker, und der **Wächter**
+läuft dort (Cron alle 30 min, E-Mail über Resend). Der **Monatsbericht** läuft nicht im Worker, sondern als Skript auf dem
+Raspberry Pi (siehe [Monatsbericht](#monatsbericht-pi-skript)). Der Tibber-Poller für den ID.3 läuft ebenfalls auf dem Pi
+(Repo [HausBroker](https://github.com/GrosjHOME/HausBroker)). Auf Val Town läuft bis zum 10.1.2027 noch das Alte weiter; es lässt sich dort
+nicht mehr abschalten, aber Dashboard und Bridge lesen von dort nichts mehr.
 
 `cloudflare/src/plattform.ts` stellt `blob` (KV), `sqlite` (D1) und `env()` (Secrets) bereit, damit der Code von Val Town fast
-unverändert läuft. Der Wächter ist im Worker eingebaut (`/waechter`, Cron alle 30 min), aber ausgeschaltet (`WAECHTER_AN = "0"`), bis die Heizung umzieht und die Secrets gesetzt sind. Der Monatsbericht läuft vorerst weiter auf Val Town.
+unverändert läuft.
+
+**Grenzen der kostenlosen Stufe** (der Grund für die Aufteilung): 10 ms Rechenzeit und etwa 50 Abrufe je Aufruf, 1000 Schreibzugriffe
+(KV) pro Tag. Der Wächter hält sich daran (er holt Tage in kleinen Portionen nach, die erste Prognose steht deshalb erst nach einigen
+Läufen). Für den Monatsbericht, der einen ganzen Monat Minutendaten auswertet, reicht die Rechenzeit nicht (Fehler 1102).
 
 **Einrichtung (einmalig):**
 1. Konto auf dash.cloudflare.com anlegen, unter *Workers & Pages* die eigene Subdomain wählen – der Worker heisst dann
@@ -96,38 +146,44 @@ unverändert läuft. Der Wächter ist im Worker eingebaut (`/waechter`, Cron all
 3. *My Profile → API Tokens → Create Token*, Vorlage **Edit Cloudflare Workers**, zusätzlich *Account → D1 → Edit*. Den Token und
    die Account-ID (rechts auf *Workers & Pages*) im GitHub-Repo unter *Settings → Secrets and variables → Actions* als
    `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` speichern. Ab dann rollt die Action *Cloudflare Worker* jede Änderung an
-   `cloudflare/` auf `main` aus (auch von Hand: *Actions → Cloudflare Worker → Run workflow*).
-4. Im Worker (*Workers & Pages → zuhause → Settings → Variables and Secrets*) zwei **Secrets** anlegen: `ASCHE_TOKEN` (derselbe Wert
-   wie in Val Town) und `PUMPWERK_TOKEN` (derselbe Wert wie in `/etc/hausbroker/bridge.env`).
-5. Daten übernehmen, z. B. auf dem Pi (fragt den Token ab, wiederholt bis fertig):
+   `cloudflare/` auf `main` aus (auch von Hand: *Actions → Cloudflare Worker → Run workflow*). Stand 15.12.2026: Diese beiden Secrets sind
+   noch nicht gesetzt (die Action endet dann nur mit einem Hinweis); der Worker wird von Hand ausgerollt: `npx wrangler deploy` im Ordner `cloudflare`.
+4. Im Worker die **Secrets** anlegen (`npx wrangler secret put <NAME>` im Ordner `cloudflare`, oder im Dashboard unter
+   *Workers & Pages → zuhause → Settings → Variables and Secrets*): `ASCHE_TOKEN` (derselbe Wert wie früher in Val Town),
+   `PUMPWERK_TOKEN` (derselbe Wert wie in `/etc/hausbroker/bridge.env`) und für den Wächter `RESEND_API_KEY`, `WAECHTER_MAIL_AN`,
+   `PUMPWERK_READ_KEY` (siehe [Wächter](#wächter-cloudflare)).
+5. Daten übernehmen, z. B. auf dem Pi (fragt den Token ab, wiederholt bis fertig). Soll der Import nochmals von vorn beginnen (erneuter Abgleich),
+   hängt man **nur beim ersten Aufruf** `?neu=1` an die Adresse; bei jedem Aufruf beginnt er sonst immer wieder bei Schritt 1:
    ```
    read -s T; until curl -fsS -X POST -H "X-Asche-Token: $T" https://zuhause.<subdomain>.workers.dev/import | tee /dev/stderr | grep -q '"fertig":true'; do sleep 1; done
    ```
-6. Umschalten: Dashboard auf die neuen Adressen (eine Stelle in `dashboard/index.html`), in `/etc/hausbroker/bridge.env`
-   `HEIZUNG_URL=https://zuhause.<subdomain>.workers.dev/heizung` und `PUMPWERK_URL=…/pumpwerk`, Bridge neu starten.
+6. Umschalten (erledigt): Dashboard auf die neuen Adressen (`ASCHE.URL`, `PV.PROGNOSE_URL`, `PUMPWERK_EREIGNISSE.URL`, `GERAETE.URL` in
+   `dashboard/index.html`), in `/etc/hausbroker/bridge.env` `HEIZUNG_URL=https://zuhause.<subdomain>.workers.dev/heizung` und
+   `PUMPWERK_URL=…/pumpwerk`, Bridge neu starten (`sudo systemctl restart hausbroker-bridge`).
 
 Lokal testen: `cd cloudflare && npm install && npx wrangler dev` (Tokens für den Test in `cloudflare/.dev.vars`, nicht im Repo).
 
-### Val Town: ein Val, acht Dateien
+### Val Town (Vorgänger, bis 10.1.2027)
 
-Alles, was auf einem Server laufen muss, steckt im Val **GrosjeansHomeDashboard**
-(val.town, Konto `steffgrosjean`). Jede Datei hat ihren eigenen Trigger. Den
-Blob-Speicher teilen sie sich, mit getrennten Schlüsseln.
+Bis 12/2026 steckte alles, was auf einem Server laufen muss, im Val **GrosjeansHomeDashboard**
+(val.town, Konto `steffgrosjean`), jede Datei mit eigenem Trigger, mit gemeinsamem Blob-Speicher. Die Tabelle zeigt, wo jede
+Datei heute läuft; die Spalten «liest/schreibt» unten gelten unverändert für die Cloudflare-Fassung (Blob = Workers KV,
+SQLite = D1, E-Mail über Resend).
 
-| Datei im Val | Aufgabe | Trigger | Quelltext im Repo |
+| Datei im Val | Aufgabe | Trigger | Heute |
 |---|---|---|---|
-| `id3.ts` | ID.3-Ladezustand von Tibber → ThingSpeak | Cron alle 15 min | `scripts/valtown_id3_tibber.ts` |
-| `prognose.ts` | PV-Morgenprognose rechnen und ausliefern | HTTP | `cloudflare/src/prognose.ts` |
-| `morgens.ts` | Prognose um 06:00 anstossen | Cron `0 4-8 * * *` | `cloudflare/src/morgens.ts` |
-| `waechter.ts` | E-Mail bei Störungen | Cron alle 30 min | `scripts/valtown_waechter/waechter.ts` |
-| `monatsbericht.ts` | Monatsbericht per E-Mail (am 1.) | Cron täglich, z. B. 07:10 | `scripts/valtown_waechter/monatsbericht.ts` |
-| `heizung.ts` | von Hand eingetragene Werte der Heizung speichern: Asche-Leerungen, Auffüllen des Schnitzel-Bunkers, Lager (früher `asche.ts`) | HTTP | `cloudflare/src/heizung.ts` |
-| `geraete.ts` | Geräte-Zähler: wie viele verschiedene Geräte das Dashboard benutzen (Anzeige im Info-Fenster ℹ️) | HTTP | `cloudflare/src/geraete.ts` |
-| `pumpwerk.ts` | Pumpwerk-Ereignisse (Ein-/Ausschalten mit exakter Pause bzw. Laufzeit) von der Bridge auf dem Pi entgegennehmen (POST, Token `PUMPWERK_TOKEN`) und ausliefern (GET); Speicher: SQLite | HTTP | `cloudflare/src/pumpwerk.ts` |
+| `id3.ts` | ID.3-Ladezustand von Tibber → ThingSpeak | Cron alle 15 min | Pi: `tibber/tibber_poller.py` im Repo [HausBroker](https://github.com/GrosjHOME/HausBroker) (alle 5 min; Vorlage für Val Town: `scripts/valtown_id3_tibber.ts`, abgelöst) |
+| `prognose.ts` | PV-Morgenprognose rechnen und ausliefern | HTTP | Worker `/prognose`: `cloudflare/src/prognose.ts` |
+| `morgens.ts` | Prognose um 06:00 anstossen | Cron `0 4-8 * * *` | Worker, Cron `0 4-8 * * *`: `cloudflare/src/morgens.ts` |
+| `waechter.ts` | E-Mail bei Störungen | Cron alle 30 min | Worker, Cron `*/30 * * * *`: `cloudflare/src/waechter.ts` (alte Kopie: `scripts/valtown_waechter/waechter.ts`) |
+| `monatsbericht.ts` | Monatsbericht per E-Mail (am 1.) | Cron täglich, z. B. 07:10 | Pi: `monatsbericht/monatsbericht.py` im Repo HausBroker (Timer täglich 07:10; alte Kopie: `scripts/valtown_waechter/monatsbericht.ts`) |
+| `heizung.ts` | von Hand eingetragene Werte der Heizung speichern: Asche-Leerungen, Auffüllen des Schnitzel-Bunkers, Lager (früher `asche.ts`) | HTTP | Worker `/heizung`: `cloudflare/src/heizung.ts` |
+| `geraete.ts` | Geräte-Zähler: wie viele verschiedene Geräte das Dashboard benutzen (Anzeige im Info-Fenster ℹ️) | HTTP | Worker `/geraete`: `cloudflare/src/geraete.ts` |
+| `pumpwerk.ts` | Pumpwerk-Ereignisse (Ein-/Ausschalten mit exakter Pause bzw. Laufzeit) von der Bridge auf dem Pi entgegennehmen (POST, Token `PUMPWERK_TOKEN`) und ausliefern (GET); Speicher: SQLite | HTTP | Worker `/pumpwerk`: `cloudflare/src/pumpwerk.ts` |
 
 **Was jede Datei liest und schreibt:**
 
-| Datei im Val | Liest | Schreibt |
+| Datei | Liest | Schreibt |
 |---|---|---|
 | `id3.ts` | Tibber (Data API); Blob `tibber_refresh_token` (beim ersten Start die Umgebungsvariable `TIBBER_REFRESH_TOKEN`) | ThingSpeak (ID.3-Kanal); Blob `tibber_refresh_token` (erneuerter Token) |
 | `prognose.ts` | ThingSpeak (PV-Kanal, mit Lese-Key); Open-Meteo (Einstrahlung); Blob `pv_prognose_<Datum>` | Blob `pv_prognose_<Datum>` (die Prognose des Tages) |
@@ -138,11 +194,12 @@ Blob-Speicher teilen sie sich, mit getrennten Schlüsseln.
 | `geraete.ts` | Blob `geraete` (öffentlich nur Zahlen, Einzelheiten mit Token) | Blob `geraete` (Meldung eines Geräts per POST; Entfernen nur mit Token) |
 | `pumpwerk.ts` | SQLite-Tabelle `pumpwerk_ereignis` (öffentlich lesbar: Ereignisse und kürzeste Pause im Zeitraum) | SQLite-Tabelle `pumpwerk_ereignis` (POST der HausBroker-Bridge, nur mit Token `PUMPWERK_TOKEN`; doppelte Ereignisse werden ignoriert, Ereignisse über 400 Tage gelöscht) |
 
-Das Dashboard selbst liest ThingSpeak und Open-Meteo direkt und ruft nur `prognose.ts`, `heizung.ts`, `geraete.ts` und `pumpwerk.ts` auf.
+Das Dashboard selbst liest ThingSpeak und Open-Meteo direkt und ruft nur `prognose.ts`, `heizung.ts`, `geraete.ts` und `pumpwerk.ts` (im Worker) auf.
 Geschrieben wird vom Dashboard nur in `heizung.ts` (mit Token) und `geraete.ts` (Meldung des Geräts).
-Das Repo ist die Vorlage: Änderungen hier machen und dann in den Val kopieren.
+Der Quelltext im Repo ist massgebend: Änderungen am Worker hier machen und ausrollen (`npx wrangler deploy` im Ordner `cloudflare`, oder
+automatisch durch die Action *Cloudflare Worker*).
 Details: [ID.3-Ladezustand](#id3-ladezustand-tibber-poller) ·
-[PV-Morgenprognose](#pv-morgenprognose-val-town) · [Asche-Prognose](#asche-prognose-val-town) · [Schnitzel-Prognose](#schnitzel-prognose-val-town) · [Geräte-Zähler](#geräte-zähler-val-town) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-val-town).
+[PV-Morgenprognose](#pv-morgenprognose-cloudflare) · [Asche-Prognose](#asche-prognose-cloudflare) · [Schnitzel-Prognose](#schnitzel-prognose-cloudflare) · [Geräte-Zähler](#geräte-zähler-cloudflare) · [Wächter](#wächter-cloudflare) · [Monatsbericht](#monatsbericht-pi-skript).
 
 ## Projektstruktur
 
@@ -155,9 +212,9 @@ Details: [ID.3-Ladezustand](#id3-ladezustand-tibber-poller) ·
 | `android-widget/` | Android-App mit 3×2-Widget (Live-Werte), gebaut von `.github/workflows/android-widget.yml` |
 | `index.html` | Weiterleitung auf `dashboard/` |
 | `thingspeak-dashboard/` | Früheres Dashboard mit ThingSpeak-iframes (Frameset) |
-| `scripts/valtown_id3_tibber.ts` | ID.3-Poller für Val Town – **aktiv** |
-| `cloudflare/` | Cloudflare Worker `zuhause` (Nachfolger von Val Town): Heizung, Pumpwerk, Geräte, PV-Morgenprognose, Import – siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town-im-aufbau) |
-| `scripts/valtown_waechter/` | Wächter für Val Town: E-Mail bei Störungen |
+| `scripts/valtown_id3_tibber.ts` | ID.3-Poller für Val Town – **abgelöst** durch den Pi-Poller im Repo HausBroker (Val Town bekommt von Tibber nur noch 403) |
+| `cloudflare/` | Cloudflare Worker `zuhause` (Nachfolger von Val Town): Heizung, Pumpwerk, Geräte, PV-Morgenprognose, Wächter – siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town) |
+| `scripts/valtown_waechter/` | Alte Val-Town-Kopien von Wächter und Monatsbericht (abgelöst; die Rechnungen des Monatsberichts stehen jetzt in Python im Repo HausBroker) |
 | `scripts/tibber_token_neu.ps1` | Frischen Tibber-Refresh-Token erzeugen |
 | `scripts/id3_tibber_cloud.py` | Früherer GitHub-Actions-Poller (Reserve) |
 | `scripts/thingspeak_trigger_id3.m` | ThingSpeak-TimeControl-Auslöser (Alternative) |
@@ -230,7 +287,7 @@ automatisch mit jedem Push nach `main`, kein Store nötig.
 
 **Ohne Verbindung (offline):** Die App startet auch ohne Netz und zeigt die **letzten gespeicherten Werte** statt leerer
 Kacheln, mit dem orangen Hinweis „📴 Keine Verbindung – letzte gespeicherte Werte (Stand …)“ unter der Kopfzeile. Dazu
-merkt sich die Seite jede erfolgreiche Datenabfrage (ThingSpeak, Open-Meteo, Val Town) im Cache des Browsers
+merkt sich die Seite jede erfolgreiche Datenabfrage (ThingSpeak, Open-Meteo, Cloudflare Worker) im Cache des Browsers
 (`zuhause-daten-v1`, je Abfrage höchstens alle 5 min neu, älter als 3 Tage wird weggeräumt). Das gilt auch, wenn nur
 ThingSpeak nicht antwortet. Sobald wieder Daten aus dem Netz kommen, verschwindet der Hinweis; kommt die Verbindung zurück,
 lädt die Seite sofort neu. Werte aus diesem Cache werden nie in die Tages-Caches (Aschebox, Saison-Bilanz, PV-Anteil,
@@ -253,7 +310,7 @@ F5. Nach einem Merge dauert es durch Pages-Build und Browser-Cache bis zu ~15 mi
 
 **Info-Fenster (ℹ️ oben rechts):** zeigt die App-Version, den Autor (Stefan
 Grosjean), ob das Dashboard als App oder im Browser läuft, die letzte Update-Prüfung,
-die Datenquellen und Links zum Android-Widget und zu GitHub. Der Knopf **📱 Geräte** zeigt die Geräte-Zahlen ([Geräte-Zähler](#geräte-zähler-val-town)). Der Knopf **🏠 Pi-Webseite** öffnet die Seite des Raspberry Pi
+die Datenquellen und Links zum Android-Widget und zu GitHub. Der Knopf **📱 Geräte** zeigt die Geräte-Zahlen ([Geräte-Zähler](#geräte-zähler-cloudflare)). Der Knopf **🏠 Pi-Webseite** öffnet die Seite des Raspberry Pi
 ([HausBroker](https://github.com/GrosjHOME/HausBroker): Live-Ansicht aller MQTT-Werte und der Schalter «Vorrang Boiler/Auto»). Da das Dashboard über https
 läuft und der Pi (`http://192.168.0.50:8080/`) nur im Heimnetz mit http erreichbar ist, blockiert der Browser einen Rahmen; sie öffnet deshalb in einem
 **neuen Tab** und geht nur zu Hause im WLAN. Mit einer https-Adresse des Pi (`PI.URL` in `dashboard/index.html`) erscheint sie stattdessen direkt im Fenster. Der Knopf **📖 Anleitung**
@@ -359,9 +416,9 @@ die Auswahl **Letzte 12 Monate** oder ein Jahr. Oben steht der laufende Monat un
   grösserer Download, besser im WLAN. Bricht es ab, geht es beim nächsten Umschalten weiter. Tageswerte im Browser (`lade_tag1_…` mit Versionsstempel `v:2`; ältere Tage ohne Stempel werden beim Lesen ohne Neuladen repariert (Stücke mit höchstens 5 min Abstand wieder zusammengesetzt); geladene Monate in `lade_monate`, Auswahl des Umschalters in `ld_tab`);
   Tage mit einer Fehlerantwort von ThingSpeak werden nicht gemerkt.
 
-## PV-Morgenprognose (Val Town)
+## PV-Morgenprognose (Cloudflare)
 
-Jeden Morgen um **06:00** rechnet Val Town die PV-Leistung für den
+Jeden Morgen um **06:00** rechnet der Cloudflare Worker die PV-Leistung für den
 ganzen Tag in **15-Minuten-Schritten** und friert sie ein. Das Dashboard zeigt sie
 in der Grafik **Leistung** (Ansicht *Heute*) als **blau gestrichelte Linie** und
 nimmt sie als **Soll** am Balken *Aktuelle Leistung*. So bleibt den ganzen Tag
@@ -370,11 +427,11 @@ jedem Wetter-Update. Fehlt die Morgenprognose, rechnet der Balken wie bisher liv
 
 | | |
 |---|---|
-| **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
+| **Ort** | Cloudflare Worker `zuhause` (siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town); bis 12/2026 Val Town) |
 | **Dateien** | `prognose.ts` (Trigger **HTTP**: Rechnung + Abruf) und `morgens.ts` (Trigger **Cron** `0 4-8 * * *`) |
 | **Quelltext** | `cloudflare/src/prognose.ts`, `morgens.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `pv_prognose_YYYY-MM-DD` je Tag (bleibt erhalten, `?datum=…` liefert ältere Tage) |
-| **Web-Adresse** | <https://steffgrosjean--23dbba40c0d911f1a70c1607ee4eb77e.web.val.run/> – im Dashboard `PV.PROGNOSE_URL` |
+| **Web-Adresse** | <https://zuhause.zuhause-worker.workers.dev/prognose> – im Dashboard `PV.PROGNOSE_URL` |
 
 **Rechnung:**
 - **Einstrahlung:** Open-Meteo liefert die Einstrahlung auf die Modulfläche (45°,
@@ -395,23 +452,14 @@ sofort. Die Legende zeigt dann die tatsächliche Uhrzeit.
 <details>
 <summary><b>Einrichtung Schritt für Schritt</b></summary>
 
-1. Den Val **GrosjeansHomeDashboard** öffnen.
-2. Datei **`prognose.ts`** anlegen, den Inhalt von
-   `cloudflare/src/prognose.ts` einfügen und als Trigger **HTTP**
-   wählen. Den Vorlagen-Code vorher ganz ersetzen.
-3. Datei **`morgens.ts`** anlegen, den Inhalt von
-   `cloudflare/src/morgens.ts` einfügen und als Trigger **Cron** mit
-   dem Ausdruck `0 4-8 * * *` wählen.
-4. Umgebungsvariablen braucht es keine. Der PV-Lese-Key ist derselbe öffentliche
-   wie im Dashboard.
-5. Test: die Web-Adresse von `prognose.ts` im Browser öffnen. Nach 06:00 kommt
-   JSON mit `datum`, `tagesKwh` und 96 `punkte`.
-6. Diese Adresse in `dashboard/index.html` bei `PV.PROGNOSE_URL` eintragen.
+1. Nichts einzurichten: `prognose.ts` und `morgens.ts` sind Teil des Cloudflare Workers (`/prognose`, Cron `0 4-8 * * *` in `cloudflare/wrangler.toml`);
+   ausgerollt wird mit `npx wrangler deploy` im Ordner `cloudflare` (siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town)).
+2. Secrets braucht es keine. Der PV-Lese-Key ist derselbe öffentliche wie im Dashboard.
+3. Test: `https://zuhause.zuhause-worker.workers.dev/prognose` im Browser öffnen. Nach 06:00 kommt
+   JSON mit `datum`, `tagesKwh` und 96 `punkte`; `/prognose?liste=1` zeigt die gespeicherten Tage.
+4. Die Adresse steht im Dashboard bei `PV.PROGNOSE_URL` (`dashboard/index.html`).
 
-Der Val ist öffentlich (Gratis-Plan). Die Web-Adresse liefert nur die Prognose,
-also öffentliche Daten. Mehr als eine Rechnung pro Tag kann niemand auslösen.
-Die Web-Adresse enthält eine ID, nicht den Namen. Ein Umbenennen des Vals ändert
-sie nicht.
+Der Worker ist öffentlich. Die Web-Adresse liefert nur die Prognose, also öffentliche Daten. Mehr als eine Rechnung pro Tag kann niemand auslösen.
 
 </details>
 
@@ -440,11 +488,11 @@ bei Kälte (kurze Pausen) lief eine Phase stundenlang durch: z. B. am 26.11.2026
 
 **Umstellung:** Die Tageswerte im Browser heissen jetzt `hz_tag4_…` (Teilungen `hz_split4_…`, geladene Saisons `hz_bilanz2`); die
 alten (`hz_tag3_…`, `hz_split3_…`, `hz_bilanz`) entfernt das Dashboard einmal. Die laufende Saison holt es neu, frühere Saisons der
-Knopf «Saison … laden» bei Bedarf. Der Wächter rechnet seine Tageswerte (Blob `asche_tage`, Version 2) ebenfalls neu. In Val Town
-`waechter.ts` und `monatsbericht.ts` ersetzen, in ThingSpeak das MATLAB-Skript «HSH-Auslastung» durch
+Knopf «Saison … laden» bei Bedarf. Der Wächter rechnet seine Tageswerte (Blob `asche_tage`, Version 2) ebenfalls neu. Wächter
+und Monatsbericht verwenden dieselbe Regel. In ThingSpeak das MATLAB-Skript «HSH-Auslastung» durch
 `scripts/thingspeak_hsh_auslastung.m` (Schlüssel wieder eintragen).
 
-## Asche-Prognose (Val Town)
+## Asche-Prognose (Cloudflare)
 
 Die Aschebox der Schnitzelheizung wird von Hand geleert. Der Bereich **Aschebox**
 im Tab *Heizung* schätzt, wie voll sie ist und wann sie geleert werden muss.
@@ -478,7 +526,7 @@ Füllstand und als zwei Spalten (auf dem Handy nacheinander):
   voll)»); reicht die heute noch erwartete Brennzeit bis zur vollen Box, «voll heute».
   Der Wächter rechnet gleich.
 - **Füllstand beim Leeren:** Auswahlbox 10–100 % in 10-%-Schritten (Standard 90 %, im Browser gemerkt). Sie gilt als Füllstand der Leerung, die man mit **Asche geleert** einträgt. Die Prognose rechnet davon unabhängig immer bis zur vollen Box (100 %).
-- **«Aschebox – letzte Leerungen»:** Je Leerung der Füllstand beim Leeren (gross, mit farbigem Balken wie der Füllstand oben), die Tage seit der vorherigen (bzw. dem Saisonstart), die Brennzeit und die Austragung im Intervall und die Brennzeit auf 100 % hochgerechnet (die letzten 10), oben die laufende Periode. Auf dem Handy als kompakte Liste (je Leerung zwei Zeilen), ab 1100 Pixeln Breite als Tabelle. Die Leerungen stehen im Val-Town-Blob `asche_leerungen` (Zeitpunkte und Füllstand je Leerung); Tage und Brennzeiten werden daraus im Browser gerechnet, die Tageswerte je Tag liegen im `localStorage` (`hz_tag4_…`).
+- **«Aschebox – letzte Leerungen»:** Je Leerung der Füllstand beim Leeren (gross, mit farbigem Balken wie der Füllstand oben), die Tage seit der vorherigen (bzw. dem Saisonstart), die Brennzeit und die Austragung im Intervall und die Brennzeit auf 100 % hochgerechnet (die letzten 10), oben die laufende Periode. Auf dem Handy als kompakte Liste (je Leerung zwei Zeilen), ab 1100 Pixeln Breite als Tabelle. Die Leerungen stehen im Worker-Speicher (KV-Schlüssel `asche_leerungen`) (Zeitpunkte und Füllstand je Leerung); Tage und Brennzeiten werden daraus im Browser gerechnet, die Tageswerte je Tag liegen im `localStorage` (`hz_tag4_…`).
   Mit dem **Umschalter** im Kopf des Bereichs (**Asche / Schnitzel-Bunker / Lager**, Auswahl im Browser gemerkt, `hz_verlauf`) zeigt derselbe Platz stattdessen
   die **letzten Auffüllungen** des Bunkers (Füllstand vorher, eingefüllte Menge, Austragung im Intervall, Verbrauch je Stunde) oder die
   **Lager-Einträge** (Bestand danach mit grünem Balken, 80 m³ = voll, rot erst bei leerem Lager; seither entnommen, Anzahl Auffüllungen); jeweils oben die laufende Periode.
@@ -503,25 +551,24 @@ ThingSpeak (beim ersten Mal ab dem 1. September also ein paar Läufe, bis die er
 
 | | |
 |---|---|
-| **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
-| **Datei** | `heizung.ts` (Trigger **HTTP**; früher `asche.ts`, speichert auch die [Schnitzel](#schnitzel-prognose-val-town)) |
+| **Ort** | Cloudflare Worker `zuhause` (siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town); bis 12/2026 Val Town) |
+| **Datei** | `heizung.ts` (Trigger **HTTP**; früher `asche.ts`, speichert auch die [Schnitzel](#schnitzel-prognose-cloudflare)) |
 | **Quelltext** | `cloudflare/src/heizung.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
-| **Speicher** | Blob `asche_leerungen`: `leerungen` (Zeitpunkte, UTC) und `anteile` (Füllstand beim Leeren in %, fehlt = 100 %); Blob `schnitzel_daten`: Auffüllungen des Bunkers und Lager (siehe [Schnitzel-Prognose](#schnitzel-prognose-val-town)) |
+| **Speicher** | Blob `asche_leerungen`: `leerungen` (Zeitpunkte, UTC) und `anteile` (Füllstand beim Leeren in %, fehlt = 100 %); Blob `schnitzel_daten`: Auffüllungen des Bunkers und Lager (siehe [Schnitzel-Prognose](#schnitzel-prognose-cloudflare)) |
 | **Umgebungsvariable** | `ASCHE_TOKEN` – frei gewähltes Passwort; nur wer es kennt, kann Leerungen, Auffüllungen und Lager-Einträge eintragen oder löschen |
 | **Web-Adresse** | im Dashboard `ASCHE.URL` (leer = Leerungen nur im jeweiligen Browser) |
 
 <details>
 <summary><b>Einrichtung Schritt für Schritt</b></summary>
 
-1. Den Val **GrosjeansHomeDashboard** öffnen.
-2. Datei **`heizung.ts`** anlegen, den Inhalt von `cloudflare/src/heizung.ts`
-   einfügen und als Trigger **HTTP** wählen. Den Vorlagen-Code vorher ganz ersetzen.
-3. Unter *Environment variables* des Vals **`ASCHE_TOKEN`** anlegen, Wert = ein
-   frei gewähltes Passwort (z. B. 16 Zeichen).
-4. Test: die Web-Adresse von `heizung.ts` im Browser öffnen, es kommt
-   ein JSON mit `leerungen`, `anteile` und `schnitzel` (leere Listen).
-5. Diese Adresse in `dashboard/index.html` bei `ASCHE.URL` eintragen.
-6. Im Dashboard (Tab *Heizung*, Bereich *Aschebox*) das Datum wählen und
+1. Nichts anzulegen: `heizung.ts` ist Teil des Cloudflare Workers (`/heizung`, Speicher KV); ausgerollt wird mit `npx wrangler deploy`
+   im Ordner `cloudflare`.
+2. Das Secret **`ASCHE_TOKEN`** setzen (frei gewähltes Passwort, z. B. 16 Zeichen): `npx wrangler secret put ASCHE_TOKEN`
+   im Ordner `cloudflare`. Der Wert wird abgefragt und steht nirgends im Repo.
+3. Test: `https://zuhause.zuhause-worker.workers.dev/heizung` im Browser öffnen, es kommt
+   ein JSON mit `leerungen`, `anteile`, `schnitzel`, `reinigungen` und `prognose`.
+4. Die Adresse steht im Dashboard bei `ASCHE.URL` (`dashboard/index.html`).
+5. Im Dashboard (Tab *Heizung*, Bereich *Aschebox*) das Datum wählen und
    **Asche geleert** drücken. Beim ersten Mal fragt das Dashboard nach dem
    Token und merkt ihn sich im Browser (je Gerät einmal). Mit **Letzte Leerung
    löschen** lässt sich ein Fehleintrag entfernen.
@@ -550,15 +597,15 @@ daran zeigt der Bereich **🧹 Kessel-Reinigung** im Tab Heizung, wann es wieder
   Tageswerte, in wie vielen Tagen +30 K erreicht sind.
 - Die Balken der letzten 30 Tage sind nach demselben Anstieg eingefärbt (grau = noch keine Reinigung davor), die Raute markiert den
   Reinigungstag. Auch andere Schnitzel (Feuchte) oder die Luft verschieben die Abgastemperatur – die Anzeige ist ein Hinweis.
-- **Kessel gereinigt** trägt die Reinigung mit Datum und Uhrzeit ein, **Letzte Reinigung löschen** nimmt sie zurück. Gespeichert in
-  Val Town von `heizung.ts` (Blob `kessel_reinigungen`, gleicher Token wie die Asche-Leerungen; GET liefert `reinigungen`,
+- **Kessel gereinigt** trägt die Reinigung mit Datum und Uhrzeit ein, **Letzte Reinigung löschen** nimmt sie zurück. Gespeichert im
+  Worker von `heizung.ts` (Blob `kessel_reinigungen`, gleicher Token wie die Asche-Leerungen; GET liefert `reinigungen`,
   POST/DELETE `{ art: "reinigung", zeit }`).
 
-**Einrichtung:** In Val Town die Datei `heizung.ts` durch `cloudflare/src/heizung.ts` ersetzen (nichts weiter einzustellen).
-Solange dort noch die ältere Fassung läuft, speichert das Dashboard Reinigungen nur im Browser und zeigt einen Hinweis – an die alte
-Datei schickt es nichts, weil sie eine Reinigung sonst als Asche-Leerung speichern würde.
+**Einrichtung:** Nichts einzustellen, `heizung.ts` ist Teil des Cloudflare Workers (`/heizung`). Läuft dort eine ältere Fassung ohne
+Reinigungen, speichert das Dashboard Reinigungen nur im Browser und zeigt einen Hinweis – an eine alte Fassung schickt es nichts, weil
+sie eine Reinigung sonst als Asche-Leerung speichern würde.
 
-## Schnitzel-Prognose (Val Town)
+## Schnitzel-Prognose (Cloudflare)
 
 Die Schnitzel kommen aus dem **80-m³-Lager** (50 m entfernt, mit dem Weidemann) in den **20-m³-Bunker** über der
 Heizung. Von dort fördert die **Austragung** sie in den 2-m³-Behälter vor dem Kessel, dessen Füllstand der Logger
@@ -593,9 +640,9 @@ Token `ASCHE_TOKEN` wie die Asche. Das Dashboard schreibt nur, wenn `heizung.ts`
 „🪵 Zuhause: Schnitzel-Bunker auffüllen“), und nach dem Eintragen des Auffüllens mit „✅ Zuhause: Schnitzel-Bunker auffüllen erledigt“. Er speichert
 die Austragung je Tag im Blob `schnitzel_tage` und holt je Lauf höchstens 25 fehlende Tage von ThingSpeak.
 
-**Einrichtung:** Die Datei `heizung.ts` (früher `asche.ts`) und der aktuelle `waechter.ts` sind in Val Town eingespielt. Neue Umgebungsvariablen braucht es keine. Im Dashboard das letzte Auffüllen (Datum, Uhrzeit, geschätzter Rest) und den Lagerbestand eintragen.
+**Einrichtung:** `heizung.ts` (früher `asche.ts`) und `waechter.ts` laufen im Cloudflare Worker. Neue Secrets braucht es keine. Im Dashboard das letzte Auffüllen (Datum, Uhrzeit, geschätzter Rest) und den Lagerbestand eintragen.
 
-## Geräte-Zähler (Val Town)
+## Geräte-Zähler (Cloudflare)
 
 Die Seite **«📱 Geräte»** (Knopf im Info-Fenster ℹ️ oben rechts, neben der Anleitung) zeigt, **von wie vielen Geräten**
 das Dashboard benutzt wird, und ob dabei immer dasselbe Gerät kommt. Sie öffnet sich im selben Fenster wie die
@@ -616,11 +663,11 @@ Anleitung und schliesst mit ✕, «Schliessen», Esc, Klick daneben oder der Zur
 
 | | |
 |---|---|
-| **Ort** | val.town, Konto `steffgrosjean`, Val **GrosjeansHomeDashboard** (siehe [Val Town](#val-town-ein-val-sieben-dateien)) |
+| **Ort** | Cloudflare Worker `zuhause` (siehe [Cloudflare Worker](#cloudflare-worker-nachfolger-von-val-town); bis 12/2026 Val Town) |
 | **Datei** | `geraete.ts` (Trigger **HTTP**) |
 | **Quelltext** | `cloudflare/src/geraete.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `geraete` (höchstens 100 Geräte) |
-| **Umgebungsvariable** | `ASCHE_TOKEN` (dieselbe wie bei der Aschebox): nur damit liefert der Val die Geräteliste, ohne sie nur die Zahlen |
+| **Umgebungsvariable** | `ASCHE_TOKEN` (dieselbe wie bei der Aschebox): nur damit liefert der Worker die Geräteliste, ohne sie nur die Zahlen |
 | **Web-Adresse** | im Dashboard `GERAETE.URL` |
 
 Die Meldung selbst braucht kein Passwort (jeder, der die Adresse kennt, könnte also erfundene Geräte melden – bei
@@ -642,8 +689,8 @@ stehen als Secrets `WAECHTER_MAIL_AN` und `RESEND_API_KEY` im Worker. (Bis 12/20
 | Kesseltemperatur oben | in der Heizsaison unter 50 °C (Feld 1; Lesefehler der Fühler wie 0.0 oder -127 zählen nicht) |
 | SD-Karte der PV-Steuerung | Feld 7 meldet Fehler |
 | PV-Morgenprognose | ab 07:00 keine Prognose von heute oder nicht um 06:00 erstellt |
-| Schnitzel-Bunker | in der Heizsaison: Auffüllen (Rest 10 %) in höchstens 2 Tagen fällig, siehe [Schnitzel-Prognose](#schnitzel-prognose-val-town) |
-| Aschebox | in der Heizsaison: Box in höchstens 2 Tagen voll, siehe [Asche-Prognose](#asche-prognose-val-town) |
+| Schnitzel-Bunker | in der Heizsaison: Auffüllen (Rest 10 %) in höchstens 2 Tagen fällig, siehe [Schnitzel-Prognose](#schnitzel-prognose-cloudflare) |
+| Aschebox | in der Heizsaison: Box in höchstens 2 Tagen voll, siehe [Asche-Prognose](#asche-prognose-cloudflare) |
 | Pumpwerk: Leck-Verdacht (Hinweis) | ab 05:00: letzte Nacht (0–5 Uhr) mindestens 3× so viele Starts oder 3× so viel Laufzeit wie der Median der 14 Nächte davor, und mindestens 8 Starts bzw. 15 min (Betreff „💧 Zuhause: Pumpwerk prüfen (Leck-Verdacht)“); Nächte im Blob `pumpe_naechte`, braucht `PUMPWERK_READ_KEY` |
 | Pumpwerk: Dauerlauf | die Pumpe läuft seit rund 60 min ohne Pause (Leck, offener Hahn oder Trockenlauf); mit der Bestätigung über zwei Läufe kommt die Mail nach etwa 90 min, längeres Giessen löst also nicht sofort aus |
 
@@ -659,7 +706,7 @@ stehen als Secrets `WAECHTER_MAIL_AN` und `RESEND_API_KEY` im Worker. (Bis 12/20
 |---|---|
 | **Ort** | Cloudflare Worker `zuhause`, Datei `cloudflare/src/waechter.ts` (Probelauf: `POST /waechter`, nur mit Token) |
 | **Takt** | Cron Trigger `*/30 * * * *` (UTC), läuft nur, wenn die Variable `WAECHTER_AN` in `wrangler.toml` auf `"1"` steht |
-| **Quelltext** | `cloudflare/src/waechter.ts` (Kopie für Val Town und Monatsbericht: `scripts/valtown_waechter/waechter.ts`) |
+| **Quelltext** | `cloudflare/src/waechter.ts` (alte Val-Town-Kopie: `scripts/valtown_waechter/waechter.ts`) |
 | **Speicher** | Blob `waechter_status` (gemeldete Störungen, Verdachtsfälle des letzten Laufs, Zeit der letzten Mail); Blob `schnitzel_tage` (Austragung je Tag, mit Versionsstempel); Blob `asche_tage` (Brennzeit je Tag, Teilung der Leerungstage, Saisonstart) |
 
 <details>
@@ -677,39 +724,31 @@ stehen als Secrets `WAECHTER_MAIL_AN` und `RESEND_API_KEY` im Worker. (Bis 12/20
    `WAECHTER_MAIL_AN` = die Adresse des Resend-Kontos; `PUMPWERK_READ_KEY` = der Lese-Key des privaten Pumpwerk-Kanals 3484334
    (aus `Secrets.h` im Repo PumpwerkBiral; ohne ihn meldet der Wächter das Pumpwerk als «nicht abrufbar»).
 3. **Mail testen:** `POST /waechter?mailtest=1` mit dem Header `X-Asche-Token` schickt eine Testmail.
-4. **Probelauf:** `POST /waechter` (gleicher Header) rechnet alles und liefert das Ergebnis als JSON, ohne Mail und ohne etwas zu merken.
+4. **Probelauf:** `POST /waechter` (gleicher Header) rechnet alles und liefert das Ergebnis als JSON, ohne Mail und ohne den Störungsstatus zu ändern.
+   Die Tages-Caches und die Asche-Prognose schreibt er wie jeder Lauf (das ist der echte Wert, kein Testwert).
 5. **Einschalten:** in `wrangler.toml` `WAECHTER_AN = "1"` setzen und neu ausrollen. Die erste Mail kommt erst beim zweiten Lauf
    mit derselben Störung.
 
 </details>
 
-### Monatsbericht (Val Town)
+### Monatsbericht (Pi-Skript)
 
-Die Datei `monatsbericht.ts` schickt am **1. jedes Monats** eine Mail mit dem Vormonat (fällt ein Lauf aus, bis zum 5. nachgeholt;
-gemerkt im Blob `monatsbericht_gesendet`). Betreff „📊 Zuhause: Monatsbericht Oktober 2026“. Inhalt:
+Das Skript `monatsbericht/monatsbericht.py` im Repo [HausBroker](https://github.com/GrosjHOME/HausBroker) läuft auf dem Raspberry Pi
+(systemd-Timer täglich 07:10) und schickt am **1. jedes Monats** eine Mail mit dem Vormonat (fällt ein Lauf aus, bis zum 5. nachgeholt;
+gemerkt in `/var/lib/hausbroker-monatsbericht/`). Betreff „📊 Zuhause: Monatsbericht Oktober 2026“. Inhalt:
 
 - ☀️ **PV-Ertrag** (Monatszähler der PV-Steuerung) gegen den gleichen Monat im Vorjahr
 - 🚗 **Laden**: kWh ins Auto, davon aus PV, wie oft eingesteckt – gleiche Schätzung wie «PV-Anteil am Laden»
 - 💧 **Boiler**: kWh fürs Warmwasser, davon aus PV, Ø je Tag – wie «PV-Anteil Boiler»
 - 🔥 **Heizung** (wenn sie gebrannt hat): Heizzyklen, Gluterhaltung, Brennzeit, Heizgradtage, Brennzeit und Heizzyklen je Heizgradtag;
-  Asche-Leerungen und Bunker-Auffüllungen
+  Asche-Leerungen und Bunker-Auffüllungen (vom Worker, `/heizung`)
 - 🚰 **Pumpwerk**: Einschaltungen, Laufzeit, Ø Laufdauer je Start, Nachtstarts (0–5 Uhr), Minuten mit Störung
 
-Die Rechnungen kommen aus `waechter.ts` (Import im selben Val), die Datei braucht also den aktuellen `waechter.ts` daneben.
-
-<details>
-<summary><b>Einrichtung Schritt für Schritt</b></summary>
-
-1. Im Val **GrosjeansHomeDashboard** zuerst `waechter.ts` mit dem aktuellen Stand aus `scripts/valtown_waechter/waechter.ts` ersetzen
-   (die Rechnungen sind dort jetzt exportiert).
-2. Neue Datei **`monatsbericht.ts`** anlegen, den Inhalt von `scripts/valtown_waechter/monatsbericht.ts` einfügen und als Trigger
-   **Cron** täglich wählen, z. B. `10 7 * * *` (07:10; die Zeit ist UTC, also 08:10 bzw. im Sommer 09:10 Zürcher Zeit – egal, er
-   sendet nur einmal im Monat).
-3. Neue Umgebungsvariablen braucht es keine (`PUMPWERK_READ_KEY` hat der Val schon).
-4. Test: Umgebungsvariable **`MONATSBERICHT_TEST`** = `1` setzen und **Run** drücken – die Mail mit dem Vormonat kommt sofort
-   (ohne zu merken, dass sie verschickt ist). Danach die Variable wieder löschen.
-
-</details>
+**Warum auf dem Pi:** Der Bericht wertet einen ganzen Monat Minutendaten von fünf ThingSpeak-Kanälen aus. Die kostenlose Stufe von Cloudflare
+erlaubt einem Worker 10 ms Rechenzeit je Aufruf (Fehler 1102), und Val Town fällt weg. Die Rechnungen sind eine 1:1-Übertragung von
+`scripts/valtown_waechter/monatsbericht.ts` und `waechter.ts`; für Oktober und November 2026 liefern beide Fassungen denselben Text. Der Versand
+läuft wie beim Wächter über Resend. Einrichtung, Probelauf (`--dry-run`, `--test-mail`) und Tests: im README des HausBroker-Repos, Abschnitt
+«Monatsbericht per E-Mail (Pi-Skript)». Der alte Val-Town-Bericht lässt sich nicht mehr abschalten und kann am 1.1.2027 noch eine zweite Mail schicken (Fusszeile «Val Town»).
 
 ## ID.3-Ladezustand (Tibber-Poller)
 
@@ -730,7 +769,24 @@ seit 60 min kein neuer Wert kam.
 > Tibber-Refresh-Tokens sind **Einmal-Tokens**: jeder Refresh liefert einen neuen,
 > der alte stirbt. Der Poller sichert deshalb nach jedem Lauf den neuen Token.
 
-### Auf Val Town (aktiv seit 03.10.2026)
+### Auf dem Pi (aktiv)
+
+Der Poller läuft seit 12/2026 auf dem Raspberry Pi: `tibber/tibber_poller.py` im Repo [HausBroker](https://github.com/GrosjHOME/HausBroker)
+(systemd-Timer alle **5 Minuten**). Er schreibt dieselben ThingSpeak-Felder wie bisher (das Dashboard blieb unverändert) und zusätzlich
+retained nach MQTT (`haus/auto/…`). Die Token-Kette (Einmal-Tokens, siehe oben) liegt in `/var/lib/hausbroker-tibber/tibber_token.json`.
+Einrichtung, Neustart der Kette und Tests: README im HausBroker-Repo, Abschnitt «ID.3-Ladezustand von Tibber (Pi-Poller)». Frischen Token erzeugt
+`scripts/tibber_token_neu.ps1`. Kontrolle im Betrieb: Dashboard → Wallbox → «🚗 Auto (ID.3, via Tibber)», ThingSpeak Kanal 3514838 (alle 5 min ein
+Eintrag), `journalctl -u hausbroker-tibber` auf dem Pi.
+
+**Fehlerbilder:** Meldet `journalctl -u hausbroker-tibber` `invalid_grant` oder «Kein gültiger Refresh-Token mehr», ist die Token-Kette gerissen: mit
+`scripts/tibber_token_neu.ps1` einen neuen Token erzeugen, in `/etc/hausbroker/tibber.env` eintragen und die Statusdatei löschen
+(`sudo rm /var/lib/hausbroker-tibber/tibber_token.json`). «Kein Fahrzeug mit Ladezustand gefunden» heisst: Der ID.3 ist in der Tibber-App
+nicht mehr verbunden. Bleibt der ThingSpeak-Kanal stehen, zuerst die Netzwerkverbindung des Pi prüfen (am 14.12.2026 war ein Ethernet-Kabel locker).
+
+### Früher auf Val Town (03.10.2026 bis 12/2026, abgelöst)
+
+Val Town bekommt von Tibber seit kurzem nur noch `403 Forbidden` und schaltet am 10.1.2027 ab; der Poller ist deshalb auf den Pi umgezogen.
+Die folgende Beschreibung gilt für den alten Val-Town-Poller und bleibt als Hintergrund stehen.
 
 GitHub Actions führt Zeitpläne nur „best effort" aus – gemessen Okt. 2026: statt
 alle 15 min nur etwa **alle 5 h**. Deshalb läuft der Poller auf
@@ -867,11 +923,11 @@ Der frühere Weg: Workflow `.github/workflows/id3-tibber.yml` mit
 `schedule` nur etwa alle 5 h ausführt.
 
 > [!WARNING]
-> Nur reaktivieren, wenn Val Town ausfällt: dann im GitHub-Secret
+> Nur reaktivieren, wenn der Pi-Poller ausfällt: dann im GitHub-Secret
 > `TIBBER_REFRESH_TOKEN` einen frischen Token eintragen (die alte Kette ist tot). Ausserdem müssen die Secrets
 > `TIBBER_CLIENT_ID`, `TIBBER_CLIENT_SECRET`, `TS_WRITE_KEY`, `GH_PAT` (Fine-grained PAT mit „Secrets: write“ auf dieses Repo)
-> vorhanden sein. Der alte Poller schreibt die Restladezeit (Feld 7) nicht. Den Val-Cron pausieren,
-> damit nicht beide schreiben.
+> vorhanden sein. Der alte Poller schreibt die Restladezeit (Feld 7) nicht. Den Pi-Timer anhalten
+> (`sudo systemctl stop hausbroker-tibber.timer`), damit nicht beide schreiben.
 
 <details>
 <summary><b>Reserve im 15-min-Takt: per ThingSpeak TimeControl auslösen</b></summary>
