@@ -33,6 +33,11 @@
 //   nichts, damit eine Reinigung nicht als Asche-Leerung gespeichert wird).
 // POST   { art: "reinigung", zeit?: ISO }  -> Reinigung eintragen (Standard: jetzt)
 // DELETE { art: "reinigung", zeit: ISO }   -> diese Reinigung entfernen
+//
+// Abgasfuehler gereinigt (gleicher Token, Blob "fuehler_reinigungen" = { reinigungen: [ISO, ...] }, aufsteigend): GET liefert sie
+//   unter "fuehlerReinigungen"; das Dashboard zieht damit den Messsprung des sauberen Fuehlers in der Reinigungsanzeige ab.
+// POST   { art: "fuehler", zeit?: ISO }  -> Fuehler-Reinigung eintragen (Standard: jetzt)
+// DELETE { art: "fuehler", zeit: ISO }   -> diese Fuehler-Reinigung entfernen
 
 import { blob, env } from "./plattform.ts";
 
@@ -40,6 +45,7 @@ const KEY = "asche_leerungen";
 const KEY_SCHNITZEL = "schnitzel_daten";
 const KEY_PROGNOSE = "asche_prognose";
 const KEY_REINIGUNG = "kessel_reinigungen";
+const KEY_FUEHLER = "fuehler_reinigungen";
 const SOFORT_MAX_ALTER_MS = 3600_000;  // nur frische Leerungen setzen die Prognose sofort auf 0 %
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -58,8 +64,8 @@ async function lesenSchnitzel(): Promise<Schnitzel> {
   return { auffuellungen: liste(d?.auffuellungen), rest: obj(d?.rest), lager: liste(d?.lager), bestand: obj(d?.bestand) };
 }
 
-async function lesenReinigungen(): Promise<string[]> {
-  const d = (await blob.getJSON(KEY_REINIGUNG).catch(() => null)) as { reinigungen?: unknown } | null;
+async function lesenReinigungen(key = KEY_REINIGUNG): Promise<string[]> {
+  const d = (await blob.getJSON(key).catch(() => null)) as { reinigungen?: unknown } | null;
   return Array.isArray(d?.reinigungen) ? (d!.reinigungen as string[]) : [];
 }
 
@@ -78,7 +84,8 @@ export default async function (req: Request): Promise<Response> {
   try {
     if (req.method === "GET") {
       const prognose = (await blob.getJSON(KEY_PROGNOSE).catch(() => null)) ?? null;
-      return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(), prognose, reinigungen: await lesenReinigungen() });
+      return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(), prognose, reinigungen: await lesenReinigungen(),
+        fuehlerReinigungen: await lesenReinigungen(KEY_FUEHLER) });
     }
     if (req.method !== "POST" && req.method !== "DELETE") return antwort(405, { fehler: "Methode nicht erlaubt" });
     const token = env("ASCHE_TOKEN");
@@ -88,13 +95,15 @@ export default async function (req: Request): Promise<Response> {
     const ms = typeof body.zeit === "string" ? Date.parse(body.zeit) : Date.now();
     if (isNaN(ms) || ms > Date.now() + 60_000) return antwort(400, { fehler: "zeit ungültig (ISO-Zeit, nicht in der Zukunft)" });
     const zeit = new Date(ms).toISOString();
-    if (body.art === "reinigung") {
-      let r = await lesenReinigungen();
+    if (body.art === "reinigung" || body.art === "fuehler") {
+      const key = body.art === "fuehler" ? KEY_FUEHLER : KEY_REINIGUNG;
+      let r = await lesenReinigungen(key);
       if (req.method === "POST") { if (!r.includes(zeit)) r.push(zeit); } else r = r.filter((z) => z !== zeit);
       r.sort();
-      await blob.setJSON(KEY_REINIGUNG, { reinigungen: r });
-      console.log(`${req.method} reinigung ${zeit} -> ${r.length} Reinigungen`);
-      return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(), reinigungen: r });
+      await blob.setJSON(key, { reinigungen: r });
+      console.log(`${req.method} ${body.art} ${zeit} -> ${r.length} Eintraege`);
+      return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(),
+        reinigungen: await lesenReinigungen(), fuehlerReinigungen: await lesenReinigungen(KEY_FUEHLER) });
     }
     if (body.art === "schnitzel" || body.art === "lager") {
       const s = await lesenSchnitzel(), bunker = body.art === "schnitzel";
