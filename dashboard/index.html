@@ -83,6 +83,10 @@
   .doku-body td.ger-geraet{min-width:11em;}
   @media (max-width:600px){ .ger-mark{display:block; margin-left:0;} }   /* Handy (eng): "← dieses Geraet" unter der Kennung statt daneben */
   .doku-body th{color:var(--muted); font-weight:600; font-size:.8rem;}
+  .doku-body pre.mermaid{background:none; border:0; padding:0; text-align:center; overflow:auto; color:var(--muted,inherit);}
+  .doku-body pre.mermaid[data-processed]{color:inherit;} .doku-body pre.mermaid svg{max-width:none !important; min-width:640px; height:auto;}   /* auf dem Handy seitlich wischen statt winzige Schrift */
+  .doku-body pre.mermaid.mm-fehlt{background:var(--bg); border:1px dashed var(--line); padding:10px 12px; text-align:left; font-size:.75rem;}
+  .doku-body pre.mermaid.mm-fehlt::before{content:"Grafik ohne Internet nicht verfügbar (Quelltext des Diagramms):"; display:block; font-family:inherit; margin-bottom:6px; font-weight:600;}
   .doku-body .md-note{border-left:4px solid var(--blue); background:var(--bg); border-radius:0 8px 8px 0; padding:8px 12px; margin:8px 0 12px;}
   .doku-body .md-note.important{border-left-color:var(--amber);} .doku-body .md-note.warning{border-left-color:var(--red);}
   .doku-body .md-note b.md-art{display:block; margin-bottom:2px;}
@@ -4452,6 +4456,8 @@ var APP_UPD={ WOCHE:7*864e5, KEY:"shoUpdCheck" };
    Kleiner Markdown-Umsetzer fuer das, was die README braucht: Ueberschriften (mit Ankern wie auf GitHub),
    Absaetze, Tabellen, Listen (eine Ebene verschachtelt, Codeblock im Listenpunkt), Codeblocks, Code, fett/kursiv,
    Links und Autolinks, Hinweiskaesten "> [!NOTE]" und die HTML-Zeilen <details>/<summary>, die durchgereicht werden.
+   Mermaid-Diagramme (```mermaid) zeichnet DOKU.diagramme: Die Bibliothek (rund 5.7 MB, feste Version mit Pruefsumme) wird erst
+   beim ersten Oeffnen einer Anleitung mit Diagramm geladen und danach vom Browser zwischengespeichert; ohne Netz bleibt der Quelltext stehen.
    Die README ist eine eigene Datei dieser Seite (gleicher Server), ihr HTML darf deshalb unveraendert hinein. */
 var MD={};
 MD.esc=function(t){ return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
@@ -4467,8 +4473,9 @@ MD.render=function(md){
   var para_zu=function(){ if(para.length){ out.push("<p>"+MD.inline(para.join(" "))+"</p>"); para=[]; } };
   var punkt_zu=function(){ if(punkt.length){ out.push(MD.inline(punkt.join(" "))); punkt=[]; } };   // erst am Ende des Punkts umsetzen (fett ueber Zeilen hinweg)
   var listen_zu=function(bis){ punkt_zu(); while(listen.length>(bis||0)){ var l=listen.pop(); out.push("</li></"+l.tag+">"); } };
-  var code=function(){ var ein=(L[i].match(/^\s*/)||[""])[0].length, buf=[]; i++;   // Einrueckung des Zauns (im Listenpunkt) aus den Zeilen entfernen
+  var code=function(){ var ein=(L[i].match(/^\s*/)||[""])[0].length, art=(L[i].match(/^\s*```\s*(\w*)/)||[])[1], buf=[]; i++;   // Einrueckung des Zauns (im Listenpunkt) aus den Zeilen entfernen
     while(i<L.length && !/^\s*```/.test(L[i])){ buf.push(L[i].replace(new RegExp("^\\s{0,"+ein+"}"),"")); i++; } i++;   // bis zum schliessenden ```
+    if(art==="mermaid") return '<pre class="mermaid">'+MD.esc(buf.join("\n"))+"</pre>";   // Diagramm: wird beim Anzeigen gezeichnet (DOKU.diagramme)
     return "<pre><code>"+MD.esc(buf.join("\n"))+"</code></pre>"; };
   var tabelle=function(rows){
     var zelle=function(r){ return r.replace(/^\||\|$/g,"").split("|").map(function(c){ return MD.inline(c.trim()); }); };
@@ -4498,7 +4505,21 @@ MD.render=function(md){
     para.push(z.trim()); i++; }
   para_zu(); listen_zu();
   return out.join("\n"); };
-var DOKU={ URL:"../README.md", _html:null, _t:0 };
+var DOKU={ URL:"../README.md", _html:null, _t:0, _mm:null,
+  MERMAID:{ URL:"https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js", SRI:"sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO" } };
+DOKU.diagramme=function(body){
+  var els=body.querySelectorAll("pre.mermaid"); if(!els.length) return;
+  if(!DOKU._mm) DOKU._mm=new Promise(function(ok,nein){
+    if(window.mermaid) return ok(window.mermaid);
+    var sk=document.createElement("script"); sk.src=DOKU.MERMAID.URL; sk.integrity=DOKU.MERMAID.SRI; sk.crossOrigin="anonymous";
+    sk.onload=function(){ window.mermaid ? ok(window.mermaid) : nein(new Error("mermaid fehlt")); }; sk.onerror=function(){ nein(new Error("nicht geladen")); };
+    document.head.appendChild(sk); });
+  DOKU._mm.then(function(mm){
+    var dunkel=(document.documentElement.getAttribute("data-theme") || ((window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches)?"dark":"light"))==="dark";
+    mm.initialize({ startOnLoad:false, securityLevel:"strict", theme:dunkel?"dark":"default" });
+    return mm.run({ nodes:Array.prototype.slice.call(els) });
+  }).catch(function(){ DOKU._mm=null;   // beim naechsten Oeffnen nochmals versuchen
+    Array.prototype.forEach.call(els,function(e){ if(!e.hasAttribute("data-processed")) e.classList.add("mm-fehlt"); }); }); };
 (function(){
   var dlg=document.getElementById("doku-dlg"), body=document.getElementById("doku-body"), btn=document.getElementById("info-doku"), info=document.getElementById("info-dlg"); if(!dlg||!body||!btn) return;
   // Zurueck-Taste (Android) schliesst die Anleitung: beim Oeffnen einen Verlaufseintrag anlegen, bei popstate schliessen;
@@ -4511,10 +4532,10 @@ var DOKU={ URL:"../README.md", _html:null, _t:0 };
   dlg.addEventListener("cancel",function(e){ e.preventDefault(); zu(); });   // Esc bzw. Zurueck-Geste: wie der Knopf
   var ende='<div class="doku-ende"><button class="btn doku-zu">Schliessen</button></div>';
   btn.addEventListener("click",function(){ zeigen();
-    if(DOKU._html && Date.now()-DOKU._t<600000){ body.innerHTML=DOKU._html+ende; body.scrollTop=0; return; }   // 10 min im Speicher
+    if(DOKU._html && Date.now()-DOKU._t<600000){ body.innerHTML=DOKU._html+ende; body.scrollTop=0; DOKU.diagramme(body); return; }   // 10 min im Speicher
     body.innerHTML='<div class="doku-msg">wird geladen…</div>';
     fetch(DOKU.URL,{cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.text(); })
-      .then(function(md){ DOKU._html=MD.render(md); DOKU._t=Date.now(); body.innerHTML=DOKU._html+ende; body.scrollTop=0; })
+      .then(function(md){ DOKU._html=MD.render(md); DOKU._t=Date.now(); body.innerHTML=DOKU._html+ende; body.scrollTop=0; DOKU.diagramme(body); })
       .catch(function(){ body.innerHTML='<div class="doku-msg">Die Anleitung konnte nicht geladen werden – sie braucht eine Verbindung zum Internet.</div>'; }); });
   dlg.querySelector(".dlg-x").addEventListener("click",zu);
   dlg.addEventListener("click",function(e){ if(e.target===dlg || e.target.closest(".doku-zu")){ zu(); return; }
