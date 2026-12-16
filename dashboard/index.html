@@ -2260,13 +2260,14 @@ var GLUT_SPRUNG_K=30, GLUT_ABKLING_K=15, GLUT_MAX_MIN=5;
 // Lesefehler der Fuehler werden uebergangen. Sonst: nur noch Glut (Gluterhaltung).
 // Wie die Brennphasen (v2): nach dem Ende des Abgas-Hochplateaus (mehr als HEIZ_FEUER_AUS_K unter der Spitze) brennt es nicht mehr,
 // auch wenn das Abgas noch ueber Kessel + 20 K liegt; steigt es danach wieder (neues Feuer), brennt es wieder.
-function heizBrenntJetzt(f){ var an=null, pk=null, tal=null, aLetzt=null;
+function heizBrenntJetzt(f){ var an=null, pk=null, tal=null, aLetzt=null, hist=[], aw=[];
   f.forEach(function(x){ var k=num(x.field1), a=num(x.field8); if(k===null||a===null||!kesselOk(k)||!abgasOk(a)) return;
-    var d=a-k; aLetzt=a;
-    if(an===null){ an=d>20; pk=a; tal=null; }
-    else if(!an){ if(d>30){ an=true; pk=a; tal=null; } }
+    var t=Date.parse(x.created_at), d=a-k, ag=heizGlatt(aw, a); aLetzt=ag; hist.push({t:t, k:k}); if(hist.length>30) hist.shift();
+    if(an===null){ an=d>20; pk=ag; tal=null; }
+    else if(!an){ if(d>30){ an=true; pk=ag; tal=null; } }
     else if(d<20) an=false;
-    else { if(tal===null){ if(a>pk) pk=a; if(a<=pk-HEIZ_NEU_FALL_K) tal=a; } else { if(a<tal) tal=a; if(a>=tal+HEIZ_NEU_STEIG_K){ pk=a; tal=null; } } } });
+    else { if(tal===null){ if(ag>pk) pk=ag; if(a<=pk-HEIZ_NEU_FALL_K) tal={a:a, k:k, kv:heizKesselVor(hist,t)}; }
+      else { if(a<tal.a) tal={a:a, k:k, kv:heizKesselVor(hist,t)}; if(a>=tal.a+HEIZ_NEU_STEIG_K && heizKesselRuhig(tal)){ pk=ag; tal=null; } } } });
   return an===true && tal===null && aLetzt>=pk-HEIZ_FEUER_AUS_K; }
 // Symbol fuer die Heizung: Flamme = Feuer brennt, gluehende Kohle = nur noch Glut. ALT/KALT: keine aktuellen
 // Daten (Heizung sendet nicht, z. B. Sommer) - Kohle ausgegraut.
@@ -2286,25 +2287,45 @@ function feuerSymbolHtml(brennt, aktuell){ return brennt ? FEUER_EMOJI : '<span 
 //    Abgas um mindestens HEIZ_NEU_FALL_K unter die Spitze gefallen und steigt danach wieder um HEIZ_NEU_STEIG_K ueber das Tal,
 //    beginnt am Tal ein neuer Zyklus.
 //  - Zaehlung Heizzyklus/Glutstoss wie bisher ueber die Dauer Beginn bis Phasenende (e): ab 5 min Heizzyklus.
-var HEIZ_FEUER_AUS_K=15, HEIZ_NEU_FALL_K=40, HEIZ_NEU_STEIG_K=30;
+//  - Neustart ab dem Tal nur, wenn der Kessel im Tal nicht mehr steigt (12/2026): Kessel oben am Tal hoechstens HEIZ_NEU_KESSEL_K
+//    ueber dem Wert HEIZ_NEU_KESSEL_MIN Minuten vorher. Beim echten Neustart bei Kaelte ist das Feuer aus und der Kessel steht oder
+//    faellt; flackert dagegen die Flamme mitten im Feuer, steigt der Kessel weiter. Noetig seit der Reinigung des Abgasfuehlers am
+//    13.12.2026 abends: der saubere Fuehler misst ~15 K hoeher und folgt dem Flackern (Spruenge ~12 statt ~8 K/min), die Tal-Regel
+//    teilte deshalb 6-8 Feuer pro Tag in zwei. Geprueft 20.11.-16.12.: Zyklen = Aufheizungen von Kessel oben, die echten Neustarts
+//    an den kalten Tagen Ende November bleiben.
+var HEIZ_FEUER_AUS_K=15, HEIZ_NEU_FALL_K=40, HEIZ_NEU_STEIG_K=30, HEIZ_NEU_KESSEL_K=0.5, HEIZ_NEU_KESSEL_MIN=5;
+// Kessel oben HEIZ_NEU_KESSEL_MIN Minuten vor t aus den letzten Werten [{t,k}] (null, wenn noch nicht so weit zurueck)
+function heizKesselVor(hist, t){ var r=null; for(var i=0;i<hist.length;i++){ if(hist[i].t<=t-HEIZ_NEU_KESSEL_MIN*60000) r=hist[i]; } return r; }
+//  - Spitze und "Feuer aus" aus dem Median der letzten 3 Abgaswerte (12/2026): Der saubere Fuehler folgt dem Flackern der Flamme;
+//    einzelne Spitzen hoben die Spitze des Zyklus an, und das Feuer galt zu frueh als aus (14.12.2026: Brennzeit 5.1 statt ~8 h).
+//    Vor dem 13.12. aendert das die Brennzeit um +5-8 %. Tal und Neustart bleiben auf den gemessenen Werten.
+function heizGlatt(w, a){ w.push(a); if(w.length>3) w.shift(); var s=w.slice().sort(function(x,y){ return x-y; }); return s[Math.floor(s.length/2)]; }
+// Steigt der Kessel im Tal nicht mehr? (ohne Werte von vorher: ja, wie bisher)
+function heizKesselRuhig(tal){ return !tal.kv || (tal.k-tal.kv.k)<=HEIZ_NEU_KESSEL_K; }
 // Tageswerte mit der alten Zaehlung (hz_tag3_, hz_split3_, Liste hz_bilanz) passen nicht mehr: einmal aus dem Browser entfernen.
 // Die laufende Saison holt die Ansicht neu (v4), fruehere Saisons laedt der Knopf "Saison ... laden" bei Bedarf wieder.
 (function(){ try{ var weg=[]; for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(/^hz_tag3_|^hz_split3_/.test(k) || k==="hz_bilanz") weg.push(k); }
   weg.forEach(function(k){ localStorage.removeItem(k); }); }catch(e){} })();
+// Neustart ab dem Tal nur bei ruhigem Kessel und geglaettete Spitze (12/2026): alle Tageswerte, die Teilungen der Leerungstage und die
+// Liste der geladenen Saisons einmal verwerfen - die Brennzeit aendert sich ueberall leicht (+5-8 %), damit der Vergleich der Saisons
+// fair bleibt. Die laufende Saison holt die Ansicht selbst, fruehere Saisons wieder mit "Saison ... laden".
+(function(){ try{ if(localStorage.getItem("hz_regel_kessel")) return; var weg=[];
+  for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(/^hz_tag4_|^hz_split4_/.test(k) || k==="hz_bilanz2") weg.push(k); }
+  weg.forEach(function(k){ localStorage.removeItem(k); }); localStorage.setItem("hz_regel_kessel","1"); }catch(e){} })();
 function heizPhasen(ff){
   if(heizPhasen._ff===ff) return heizPhasen._p;   // dieselben Feeds fuer mehrere KPIs nur einmal rechnen
-  var out=[], cur=null, lastT=null, v=[];
+  var out=[], cur=null, lastT=null, v=[], hist=[], aw=[];
   var zu=function(c, e){ out.push({s:c.s, e:e, max:c.max, aus:c.aus}); };
   ff.forEach(function(x){ var t=Date.parse(x.created_at), a=num(x.field8), k=num(x.field1);
     if(a===null || k===null || a>400 || a<-100 || k<=0 || !kesselOk(k)) return;   // Lesefehler (0.0, -127) und Spitzen ignorieren
-    v.push({t:t, a:a});
-    var d=a-k;
-    if(cur===null){ if(d>30) cur={s:t, max:d, pk:a, aus:t, tal:null}; }
+    v.push({t:t, a:a}); hist.push({t:t, k:k}); if(hist.length>30) hist.shift();
+    var d=a-k, ag=heizGlatt(aw, a);   // ag: geglaettet fuer Spitze und "Feuer aus"
+    if(cur===null){ if(d>30) cur={s:t, max:d, pk:ag, aus:t, tal:null}; }
     else {
       if(d>cur.max) cur.max=d;
-      if(cur.tal===null){ if(a>cur.pk) cur.pk=a; if(a>=cur.pk-HEIZ_FEUER_AUS_K) cur.aus=t; if(a<=cur.pk-HEIZ_NEU_FALL_K) cur.tal={t:t, a:a}; }
-      else if(a<cur.tal.a) cur.tal={t:t, a:a};
-      if(cur.tal && a>=cur.tal.a+HEIZ_NEU_STEIG_K && d>30){ zu(cur, cur.tal.t); cur={s:cur.tal.t, max:d, pk:a, aus:t, tal:null}; }   // neues Feuer ab dem Tal
+      if(cur.tal===null){ if(ag>cur.pk) cur.pk=ag; if(ag>=cur.pk-HEIZ_FEUER_AUS_K) cur.aus=t; if(a<=cur.pk-HEIZ_NEU_FALL_K) cur.tal={t:t, a:a, k:k, kv:heizKesselVor(hist,t)}; }
+      else if(a<cur.tal.a) cur.tal={t:t, a:a, k:k, kv:heizKesselVor(hist,t)};
+      if(cur.tal && a>=cur.tal.a+HEIZ_NEU_STEIG_K && d>30 && heizKesselRuhig(cur.tal)){ zu(cur, cur.tal.t); cur={s:cur.tal.t, max:d, pk:ag, aus:t, tal:null}; }   // neues Feuer ab dem Tal
       else if(d<20){ zu(cur, t); cur=null; } }
     lastT=t; });
   if(cur!==null) zu(cur, lastT);
@@ -3082,14 +3103,36 @@ ZYKLEN.panel={
      (Fehlalarm am Tag nach der Reinigung, 13.11.2026). Anstieg = Jetzt - Bezug, beurteilt erst, wenn der Bezug feststeht
      (MIN_TAGE = 3 Tage nach der Reinigung): unter WARN K gruen, bis ROT K orange, ab ROT K rot = Reinigung empfohlen. Ab 5 Tagen nach der Reinigung zusaetzlich die
      Schaetzung, wann der Anstieg ROT K erreicht (Gerade durch die Tageswerte seit der Reinigung).
+   - Abgasfuehler gereinigt (Knopf "Abgasfuehler gereinigt", Blob "fuehler_reinigungen"): Ein sauberer Fuehler misst hoeher und
+     schneller (13.12.2026: die Abgas-Spitze stieg ohne Aenderung am Kessel um rund 15 K). Damit der Anstieg seit der Kessel-Reinigung
+     weiter stimmt, wird ab dem Tag nach der Fuehler-Reinigung der Sprung abgezogen: Versatz = Median der ersten bis zu 3 Tage danach
+     minus Median der letzten bis zu 3 Tage davor (beides ohne den Reinigungstag, davor nur Tage nach der letzten Kessel-Reinigung).
+     Mehrere Fuehler-Reinigungen summieren sich. Die Grafik zeigt die korrigierten Werte, der Tooltip auch den gemessenen.
    - Reinigungen: Val Town heizung.ts (Blob "kessel_reinigungen", Knopf "Kessel gereinigt", gleicher Token wie Asche). Liefert die
      Val-Town-Datei das Feld "reinigungen" noch nicht (alte heizung.ts), werden sie nur in diesem Browser gefuehrt - nie an die alte
      Datei geschickt, die sie sonst als Asche-Leerung speichern wuerde. */
 var REINIGUNG={ TAGE:30, MAX_TAGE:120, WARN:20, ROT:30, MIN_TAGE:3, _t:0, _vt:null };
-REINIGUNG.lokal=function(){ try{ var a=JSON.parse(localStorage.getItem("kessel_reinigungen")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } };
+REINIGUNG.lokal=function(key){ try{ var a=JSON.parse(localStorage.getItem(key||"kessel_reinigungen")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } };
+REINIGUNG._vtF=null; REINIGUNG.fuehler=[];   // Abgasfuehler-Reinigungen [ISO] (vtF: true = im Worker gespeichert)
 // {l: [ISO, ...] aufsteigend, vt: true = auf Val Town gespeichert}
 REINIGUNG.liste=function(){ if(!ASCHE.URL) return Promise.resolve({l:REINIGUNG.lokal(), vt:false});
-  return j(ASCHE.URL).then(function(r){ var vt=!!(r && Array.isArray(r.reinigungen)); REINIGUNG._vt=vt; return {l:(vt?r.reinigungen:REINIGUNG.lokal()).slice().sort(), vt:vt}; }); };
+  return j(ASCHE.URL).then(function(r){ var vt=!!(r && Array.isArray(r.reinigungen)), vtF=!!(r && Array.isArray(r.fuehlerReinigungen)); REINIGUNG._vt=vt; REINIGUNG._vtF=vtF;
+    REINIGUNG.fuehler=(vtF?r.fuehlerReinigungen:REINIGUNG.lokal("fuehler_reinigungen")).slice().sort();
+    return {l:(vt?r.reinigungen:REINIGUNG.lokal()).slice().sort(), vt:vt}; }); };
+// Abgasfuehler-Reinigung speichern: im Worker nur, wenn er das Feld kennt (ein aelterer Worker wuerde sie sonst als Asche-Leerung speichern)
+REINIGUNG.schreibenFuehler=function(method, zeit){
+  if(REINIGUNG._vtF) return ASCHE.senden(method, {art:"fuehler", zeit:zeit});
+  var l=REINIGUNG.lokal("fuehler_reinigungen"); if(method==="POST"){ if(l.indexOf(zeit)<0) l.push(zeit); } else l=l.filter(function(z){ return z!==zeit; });
+  l.sort(); try{ localStorage.setItem("fuehler_reinigungen", JSON.stringify(l)); }catch(e){} return Promise.resolve({fuehlerReinigungen:l}); };
+// Tageswerte mit abgezogenem Fuehler-Sprung: [{ymd, w}] -> gleiche Liste, w.asp korrigiert, w.aspRoh gemessen, w.versatz (siehe oben)
+REINIGUNG.korrigieren=function(tage, rein, fuehler){ var R=REINIGUNG, mit=function(t){ return t.w && t.w.asp!=null; }, versatz=0, stufen=[];
+  fuehler.slice().sort().forEach(function(z){ var fTag=ymdLocal(new Date(z));
+    var kv=rein.filter(function(r){ return ymdLocal(new Date(r))<fTag; }), kTag=kv.length ? ymdLocal(new Date(kv[kv.length-1])) : "";
+    var vor=tage.filter(function(t){ return mit(t) && t.ymd<fTag && t.ymd>kTag; }).slice(-3).map(function(t){ return t.w.asp; });
+    var nach=tage.filter(function(t){ return mit(t) && t.ymd>fTag; }).slice(0,3).map(function(t){ return t.w.asp; });
+    if(vor.length && nach.length) stufen.push({ab:fTag, d:R.median(nach)-R.median(vor)}); });
+  return tage.map(function(t){ if(!mit(t)) return t; var d=0; stufen.forEach(function(s){ if(t.ymd>s.ab) d+=s.d; });
+    if(!d) return t; var w={}; Object.keys(t.w).forEach(function(k){ w[k]=t.w[k]; }); w.aspRoh=t.w.asp; w.asp=t.w.asp-d; w.versatz=d; return {ymd:t.ymd, w:w}; }); };
 REINIGUNG.schreiben=function(method, zeit){
   if(REINIGUNG._vt) return ASCHE.senden(method, {art:"reinigung", zeit:zeit});
   var l=REINIGUNG.lokal(); if(method==="POST"){ if(l.indexOf(zeit)<0) l.push(zeit); } else l=l.filter(function(z){ return z!==zeit; });
@@ -3117,6 +3160,7 @@ REINIGUNG.rechnen=function(tage, rein){ var mit=tage.filter(function(t){ return 
   e.farbe = e.anstieg===null ? "" : e.anstieg>=R.ROT ? "var(--red)" : e.anstieg>=R.WARN ? "var(--amber)" : "var(--green)";
   return e; };
 REINIGUNG.zeichnen=function(tage, rein){ var g=function(id){ return document.getElementById(id); }, el=g("rg-chart"); if(!el) return;
+  var fuehler=REINIGUNG.fuehler||[]; tage=REINIGUNG.korrigieren(tage, rein, fuehler);
   var R=REINIGUNG, e=R.rechnen(tage, rein), set=function(id,txt,farbe){ var x=g(id); if(x){ x.innerHTML=txt; x.style.color=farbe||""; } }, grad=function(v){ return v===null?"–":fmt(v,0); };
   set("rg-jetzt", grad(e.jetzt)); set("rg-nach", grad(e.nach)); set("rg-vor", grad(e.vor));
   set("rg-anstieg", e.anstieg===null?"–":(e.anstieg>=0?"+":"−")+fmt(Math.abs(e.anstieg),0), e.farbe);
@@ -3138,13 +3182,16 @@ REINIGUNG.zeichnen=function(tage, rein){ var g=function(id){ return document.get
   var bars=zeige.map(function(t,i){ var v=t.w && t.w.asp!=null ? t.w.asp : 0, bz=bezugVon(t.ymd), d=(v && bz!==null) ? v-bz : null;
     var b={v:v, color:d===null?"var(--muted)":d>=R.ROT?"var(--red)":d>=R.WARN?"var(--amber)":"var(--green)", label:(i%5===(zeige.length-1)%5) ? kurz(t.ymd) : "",
       tip:ASCHE.fmtTag(t.ymd)+(t.ymd===heute?" (bis jetzt)":""), show:v||null,
-      tipExtra:v ? "Abgas-Spitze (Median von "+(t.w.zyk||0)+" Heizzyklen)"+(d!==null?"<br>"+(d>=0?"+":"−")+fmt(Math.abs(d),0)+" K gegen nach der Reinigung":"") : "keine Heizzyklen"};
+      tipExtra:v ? "Abgas-Spitze (Median von "+(t.w.zyk||0)+" Heizzyklen)"+(t.w.versatz ? "<br>gemessen "+fmt(t.w.aspRoh,0)+" °C, Fühler-Sprung "+(t.w.versatz>=0?"−":"+")+fmt(Math.abs(t.w.versatz),0)+" K abgezogen" : "")+(d!==null?"<br>"+(d>=0?"+":"−")+fmt(Math.abs(d),0)+" K gegen nach der Reinigung":"") : "keine Heizzyklen"};
+    var ft=fuehler.filter(function(z){ return ymdLocal(new Date(z))===t.ymd; });
+    if(ft.length){ var f0=new Date(ft[0]); b.marke={f:(f0.getHours()*60+f0.getMinutes())/1440, n:ft.length, farbe:"var(--amber)"};
+      b.tipExtra+='<br><span style="color:var(--amber)">◆ Abgasfühler gereinigt '+("0"+f0.getHours()).slice(-2)+":"+("0"+f0.getMinutes()).slice(-2)+'</span>'; }
     var rt=rein.filter(function(z){ return ymdLocal(new Date(z))===t.ymd; });
     if(rt.length){ var d0=new Date(rt[0]); b.marke={f:(d0.getHours()*60+d0.getMinutes())/1440, n:rt.length, farbe:"var(--blue)"};
       b.tipExtra+='<br><span style="color:var(--blue)">◆ Kessel gereinigt '+("0"+d0.getHours()).slice(-2)+":"+("0"+d0.getMinutes()).slice(-2)+'</span>'; }
     return b; });
   if(!bars.some(function(b){ return b.v>0; })) el.innerHTML='<div class="chart-empty">keine Heizzyklen in den letzten '+R.TAGE+' Tagen</div>';
-  else barChart(el, bars, {unit:"°C", autoW:true, legend:[{color:"var(--green)", label:"Abgas-Spitze: bis +"+R.WARN+" K"}, {color:"var(--amber)", label:"bis +"+R.ROT+" K"}, {color:"var(--red)", label:"ab +"+R.ROT+" K"}, {color:"var(--muted)", label:"ohne Bezug"}, {color:"var(--blue)", dash:true, label:"◆ Kessel gereinigt"}]});
+  else barChart(el, bars, {unit:"°C", autoW:true, legend:[{color:"var(--green)", label:"Abgas-Spitze: bis +"+R.WARN+" K"}, {color:"var(--amber)", label:"bis +"+R.ROT+" K"}, {color:"var(--red)", label:"ab +"+R.ROT+" K"}, {color:"var(--muted)", label:"ohne Bezug"}, {color:"var(--blue)", dash:true, label:"◆ Kessel gereinigt"}].concat(fuehler.length ? [{color:"var(--amber)", dash:true, label:"◆ Abgasfühler gereinigt"}] : [])});
   var m=g("rg-hinweis"); if(m) m.innerHTML=(ASCHE.URL && REINIGUNG._vt===false) ? '<span style="color:var(--amber)">Reinigungen werden zurzeit nur in diesem Browser gespeichert: in Val Town die neue <code>heizung.ts</code> hineinkopieren (README, Kessel-Reinigung).</span>' : ""; };
 REINIGUNG.panel={
   reset:function(){ REINIGUNG._t=0; },
@@ -3158,11 +3205,12 @@ REINIGUNG.panel={
       '<div class="frei" style="margin:8px 0 0;padding:0;background:transparent;box-shadow:none">'+
         '<label>Gereinigt am<input type="date" id="rg-d" value="'+heute+'" max="'+heute+'"></label>'+
         '<label>Uhrzeit<input type="time" id="rg-t" value="'+ASCHE.jetztHm()+'"></label>'+
-        '<button class="btn" id="rg-ok">Kessel gereinigt</button><button class="btn" id="rg-undo">Letzte Reinigung löschen</button><span class="frei-msg" id="rg-msg"></span></div>'+
+        '<button class="btn" id="rg-ok">Kessel gereinigt</button><button class="btn" id="rg-fok">Abgasfühler gereinigt</button><button class="btn" id="rg-undo">Letzten Eintrag löschen</button><span class="frei-msg" id="rg-msg"></span></div>'+
       '<div class="note" id="rg-hinweis"></div>'+
       '<details class="note as-info"><summary>So wird gerechnet</summary>Belag im Wärmetauscher lässt weniger Wärme ins Wasser, das Abgas wird heisser. Gemessen wird je Tag die <b>Abgas-Spitze</b> der Heizzyklen (Median, Glutstösse zählen nicht). '+
         '<b>Nach der Reinigung</b> = Median der ersten bis zu 3 Tage nach dem Reinigungstag (der Tag selbst ist gemischt), <b>Vor der Reinigung</b> = die 3 Tage davor, <b>jetzt</b> = die letzten bis zu 3 Tage mit Heizzyklen, nach einer Reinigung nur Tage <b>nach</b> dem Reinigungstag (sonst fliesst der alte Belag ein). '+
         '<b>Anstieg</b> = jetzt − nach der Reinigung, beurteilt erst ab dem '+REINIGUNG.MIN_TAGE+'. Tag nach der Reinigung (vorher steht der Bezug noch nicht fest): bis +'+REINIGUNG.WARN+' K grün, bis +'+REINIGUNG.ROT+' K orange, ab +'+REINIGUNG.ROT+' K rot = Reinigung empfohlen. Ab 5 Tagen nach der Reinigung schätzt eine Gerade durch die Tageswerte, wann +'+REINIGUNG.ROT+' K erreicht sind. '+
+        '<b>Abgasfühler gereinigt</b>: Ein sauberer Fühler misst höher (am 13.12.2026 rund 15 K). Ab dem Tag danach wird dieser Sprung abgezogen (Median der ersten bis zu 3 Tage danach minus die 3 Tage davor), damit der Anstieg seit der Kessel-Reinigung weiter stimmt; der Tooltip zeigt auch den gemessenen Wert. '+
         'Auch andere Schnitzel (Feuchte) oder Luft verschieben die Abgastemperatur – die Anzeige ist ein Hinweis, kein Messgerät. <b>Kessel gereinigt</b> trägt die Reinigung ein (gespeichert auf Val Town wie die Asche-Leerungen, gleicher Token).</details></div>'; },
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     function sag(t,farbe){ var m=g("rg-msg"); if(m){ m.textContent=t; m.style.color=farbe||"var(--red)"; } }
@@ -3173,12 +3221,21 @@ REINIGUNG.panel={
       if(!confirm("Kessel-Reinigung am "+ASCHE.fmtTag(d)+" um "+hm+" Uhr eintragen?")) return;
       (REINIGUNG._vt===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreiben("POST", new Date(ts).toISOString()); })
         .then(function(){ sag("Reinigung eingetragen.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht gespeichert: "+e.message); }); });
-    if(g("rg-undo")) g("rg-undo").addEventListener("click",function(){ REINIGUNG.liste().then(function(d){ if(!d.l.length){ sag("Keine Reinigung vorhanden."); return; }
-      var z=d.l[d.l.length-1]; if(!confirm("Letzte Reinigung ("+ASCHE.fmtZeit(Date.parse(z))+") löschen?")) return;
-      return REINIGUNG.schreiben("DELETE", z).then(function(){ sag("Reinigung gelöscht.","var(--green)"); neu(); }); }).catch(function(e){ sag("Nicht gelöscht: "+e.message); }); }); },
+    if(g("rg-fok")) g("rg-fok").addEventListener("click",function(){ var d=g("rg-d").value, hm=g("rg-t").value||"12:00", ts=new Date(d+"T"+hm+":00").getTime();
+      if(!d || isNaN(ts)){ sag("Bitte Datum und Uhrzeit prüfen."); return; }
+      if(ts>Date.now()+60000){ sag("Die Reinigung liegt in der Zukunft – bitte die Uhrzeit prüfen."); return; }
+      if(!confirm("Reinigung des Abgasfühlers am "+ASCHE.fmtTag(d)+" um "+hm+" Uhr eintragen?")) return;
+      (REINIGUNG._vtF===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreibenFuehler("POST", new Date(ts).toISOString()); })
+        .then(function(){ sag("Fühler-Reinigung eingetragen.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht gespeichert: "+e.message); }); });
+    // loescht den neuesten Eintrag, Kessel oder Fuehler
+    if(g("rg-undo")) g("rg-undo").addEventListener("click",function(){ REINIGUNG.liste().then(function(d){ var f=REINIGUNG.fuehler, zk=d.l.length?d.l[d.l.length-1]:null, zf=f.length?f[f.length-1]:null;
+      if(!zk && !zf){ sag("Keine Reinigung vorhanden."); return; }
+      var fu = zf && (!zk || zf>zk), z=fu?zf:zk;
+      if(!confirm("Letzten Eintrag ("+(fu?"Abgasfühler":"Kessel")+" gereinigt, "+ASCHE.fmtZeit(Date.parse(z))+") löschen?")) return;
+      return (fu ? REINIGUNG.schreibenFuehler("DELETE", z) : REINIGUNG.schreiben("DELETE", z)).then(function(){ sag("Eintrag gelöscht.","var(--green)"); neu(); }); }).catch(function(e){ sag("Nicht gelöscht: "+e.message); }); }); },
   load:function(){ if(Date.now()-REINIGUNG._t<600000) return; REINIGUNG._t=Date.now(); var R=REINIGUNG;
     var heute=ymdLocal(new Date()), von=ymdLocal(new Date(Date.now()-(ZYKLEN.TAGE-1)*864e5));   // gleicher Bereich wie die Heizzyklen: die Abfrage wird geteilt
-    R.liste().catch(function(){ R._vt=null; return {l:R.lokal(), vt:false}; }).then(function(rd){
+    R.liste().catch(function(){ R._vt=null; R._vtF=null; R.fuehler=R.lokal("fuehler_reinigungen"); return {l:R.lokal(), vt:false}; }).then(function(rd){
       // fuer Bezug und Vergleich auch die Tage um die letzte Reinigung, falls sie vor dem Bereich liegt (hoechstens MAX_TAGE zurueck)
       var rTag=rd.l.length ? ymdLocal(new Date(rd.l[rd.l.length-1])) : null, frueh=rTag ? ymdLocal(new Date(Date.parse(rTag+"T12:00:00")-10*864e5)) : null, grenze=ymdLocal(new Date(Date.now()-R.MAX_TAGE*864e5));
       if(frueh && frueh<grenze) frueh=grenze;

@@ -13,7 +13,10 @@
 % 30 K, Ende des Feuers am Ende des Abgas-Hochplateaus (letzter Wert hoechstens 15 K unter der Spitze des
 % Zyklus) - das Auskuehlen des Abgases danach zaehlt nicht mehr. Neuer Zyklus auch ohne Abkuehlen unter
 % Kessel + 20 K: Abgas mindestens 40 K unter die Spitze gefallen und danach wieder 30 K ueber das Tal
-% gestiegen (bei Kaelte; vorher lief dann eine Phase stundenlang durch, Auslastung ~98 %). Zaehlt ab 60 s
+% gestiegen (bei Kaelte; vorher lief dann eine Phase stundenlang durch, Auslastung ~98 %) - nur wenn der
+% Kessel im Tal nicht mehr steigt (hoechstens 0.5 K ueber dem Wert 5 min vorher; seit der Reinigung des
+% Abgasfuehlers am 13.12.2026 folgt der Fuehler dem Flackern der Flamme). Spitze und "Feuer aus" aus dem
+% Median der letzten 3 Abgaswerte. Zaehlt ab 60 s
 % Dauer und 45 K Spitze; Phasen unter 5 min (Glutstoesse) ganz. Zeitgewichtet: Jede Messung gilt bis zur
 % naechsten, hoechstens 3 min; fehlende Daten zaehlen als "nicht gebrannt".
 %
@@ -31,6 +34,8 @@ ENDE_K      = 20;      % ... und endet spaetestens unter 20 K
 AUS_K       = 15;      % Feuer aus: Abgas mehr als 15 K unter der Spitze des Zyklus
 NEU_FALL_K  = 40;      % neuer Zyklus: Abgas mindestens 40 K unter die Spitze gefallen ...
 NEU_STEIG_K = 30;      % ... und wieder 30 K ueber das Tal gestiegen
+NEU_KESSEL_K = 0.5;    % ... nur wenn Kessel oben im Tal hoechstens so viel ueber dem Wert ...
+NEU_KESSEL_S = 300;    % ... so viele Sekunden vorher liegt (Kessel steigt nicht mehr)
 MAX_LUECKE_S = 180;    % laengste Zeit, die eine Messung gilt
 
 %% Daten lesen: Zeitfenster statt "letzte 360 Eintraege" (die konnten Tage/Monate zurueckreichen)
@@ -51,22 +56,28 @@ else
     an = false; s = 0; pk = 0; aus = 0; tal = 0; talA = 0; maxD = 0;
     for i = 1:n
         a = abgas(i); d = a - kessel(i);
+        ag = median(abgas(max(1, i-2):i));          % geglaettet fuer Spitze und "Feuer aus"
         if ~an
             if d > START_K
-                an = true; s = i; pk = a; aus = i; tal = 0; maxD = d;
+                an = true; s = i; pk = ag; aus = i; tal = 0; maxD = d;
             end
         else
             maxD = max(maxD, d);
             if tal == 0
-                if a > pk, pk = a; end
-                if a >= pk - AUS_K, aus = i; end
+                if ag > pk, pk = ag; end
+                if ag >= pk - AUS_K, aus = i; end
                 if a <= pk - NEU_FALL_K, tal = i; talA = a; end
             elseif a < talA
                 tal = i; talA = a;
             end
-            if tal > 0 && a >= talA + NEU_STEIG_K && d > START_K      % neues Feuer ab dem Tal
+            ruhig = false;
+            if tal > 0
+                j = find(ts <= ts(tal) - seconds(NEU_KESSEL_S), 1, 'last');   % Kessel oben 5 min vor dem Tal
+                ruhig = isempty(j) || kessel(tal) - kessel(j) <= NEU_KESSEL_K;
+            end
+            if tal > 0 && a >= talA + NEU_STEIG_K && d > START_K && ruhig     % neues Feuer ab dem Tal
                 phasen(end+1, :) = [s tal aus maxD]; %#ok<AGROW>
-                s = tal; pk = a; aus = i; tal = 0; maxD = d;
+                s = tal; pk = ag; aus = i; tal = 0; maxD = d;
             elseif d < ENDE_K
                 phasen(end+1, :) = [s i aus maxD]; %#ok<AGROW>
                 an = false;

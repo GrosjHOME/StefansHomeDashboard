@@ -225,24 +225,32 @@ async function schnitzelPruefen(heute: string): Promise<string | null | undefine
 // Brennphasen v2 wie heizPhasen() im Dashboard (11/2026): Beginn bei Abgas (field8) - Kessel oben (field1) > 30 K; Ende des Feuers
 // (be) = Ende des Abgas-Hochplateaus (letzter Wert hoechstens HEIZ_FEUER_AUS_K unter der Spitze) - nur bis dahin zaehlt die Brennzeit.
 // Neuer Zyklus auch ohne Abkuehlen unter Kessel + 20 K: Abgas mindestens HEIZ_NEU_FALL_K unter die Spitze gefallen und danach wieder
-// HEIZ_NEU_STEIG_K ueber das Tal gestiegen (bei Kaelte startet die Heizung neu, bevor das Abgas so weit faellt). Zaehlt ab 60 s Dauer
+// HEIZ_NEU_STEIG_K ueber das Tal gestiegen (bei Kaelte startet die Heizung neu, bevor das Abgas so weit faellt) - nur wenn der Kessel
+// im Tal nicht mehr steigt (hoechstens HEIZ_NEU_KESSEL_K ueber dem Wert HEIZ_NEU_KESSEL_MIN min vorher; flackert die Flamme mitten im
+// Feuer, steigt der Kessel weiter - seit der Reinigung des Abgasfuehlers am 13.12.2026 sonst 6-8 Fehlteilungen pro Tag). Zaehlt ab 60 s Dauer
 // und 45 K Spitze; voll = Heizzyklus (Beginn bis Phasenende ab 5 min), sonst Glutstoss. Dazu Glutstoesse ueber den Abgas-Sprung.
-const HEIZ_FEUER_AUS_K = 15, HEIZ_NEU_FALL_K = 40, HEIZ_NEU_STEIG_K = 30;
+const HEIZ_FEUER_AUS_K = 15, HEIZ_NEU_FALL_K = 40, HEIZ_NEU_STEIG_K = 30, HEIZ_NEU_KESSEL_K = 0.5, HEIZ_NEU_KESSEL_MIN = 5;
+type Tal = { t: number; a: number; k: number; kv: number | null };
 export function heizPhasen(ff: any[]): { s: number; e: number; be: number; voll: boolean }[] {
-  const out: { s: number; e: number; max: number; aus: number }[] = [], v: { t: number; a: number }[] = [];
-  let cur: { s: number; max: number; pk: number; aus: number; tal: { t: number; a: number } | null } | null = null, lastT: number | null = null;
+  const out: { s: number; e: number; max: number; aus: number }[] = [], v: { t: number; a: number }[] = [], hist: { t: number; k: number }[] = [], aw: number[] = [];
+  // Spitze und "Feuer aus" aus dem Median der letzten 3 Abgaswerte (der saubere Fuehler folgt dem Flackern, wie im Dashboard)
+  const glatt = (a: number) => { aw.push(a); if (aw.length > 3) aw.shift(); const s = [...aw].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  let cur: { s: number; max: number; pk: number; aus: number; tal: Tal | null } | null = null, lastT: number | null = null;
+  // Kessel oben HEIZ_NEU_KESSEL_MIN min vor t (null, wenn die Werte nicht so weit zurueckreichen)
+  const kesselVor = (t: number) => { let r: number | null = null; for (const h of hist) if (h.t <= t - HEIZ_NEU_KESSEL_MIN * 60000) r = h.k; return r; };
   for (const x of ff) {
     const t = Date.parse(x.created_at), a = parseFloat(x.field8), k = parseFloat(x.field1);
     if (!isFinite(a) || !isFinite(k) || a > 400 || a < -100 || k <= 0 || k >= 150) continue;   // Lesefehler (0.0, -127) und Spitzen
-    v.push({ t, a });
-    const d = a - k;
-    if (cur === null) { if (d > 30) cur = { s: t, max: d, pk: a, aus: t, tal: null }; }
+    v.push({ t, a }); hist.push({ t, k }); if (hist.length > 30) hist.shift();
+    const d = a - k, ag = glatt(a);
+    if (cur === null) { if (d > 30) cur = { s: t, max: d, pk: ag, aus: t, tal: null }; }
     else {
       if (d > cur.max) cur.max = d;
-      if (cur.tal === null) { if (a > cur.pk) cur.pk = a; if (a >= cur.pk - HEIZ_FEUER_AUS_K) cur.aus = t; if (a <= cur.pk - HEIZ_NEU_FALL_K) cur.tal = { t, a }; }
-      else if (a < cur.tal.a) cur.tal = { t, a };
-      if (cur.tal && a >= cur.tal.a + HEIZ_NEU_STEIG_K && d > 30) {   // neues Feuer ab dem Tal
-        out.push({ s: cur.s, e: cur.tal.t, max: cur.max, aus: cur.aus }); cur = { s: cur.tal.t, max: d, pk: a, aus: t, tal: null };
+      if (cur.tal === null) { if (ag > cur.pk) cur.pk = ag; if (ag >= cur.pk - HEIZ_FEUER_AUS_K) cur.aus = t; if (a <= cur.pk - HEIZ_NEU_FALL_K) cur.tal = { t, a, k, kv: kesselVor(t) }; }
+      else if (a < cur.tal.a) cur.tal = { t, a, k, kv: kesselVor(t) };
+      const ruhig = cur.tal !== null && (cur.tal.kv === null || cur.tal.k - cur.tal.kv <= HEIZ_NEU_KESSEL_K);   // Kessel steigt im Tal nicht mehr
+      if (cur.tal && a >= cur.tal.a + HEIZ_NEU_STEIG_K && d > 30 && ruhig) {   // neues Feuer ab dem Tal
+        out.push({ s: cur.s, e: cur.tal.t, max: cur.max, aus: cur.aus }); cur = { s: cur.tal.t, max: d, pk: ag, aus: t, tal: null };
       } else if (d < 20) { out.push({ s: cur.s, e: t, max: cur.max, aus: cur.aus }); cur = null; }
     }
     lastT = t;
