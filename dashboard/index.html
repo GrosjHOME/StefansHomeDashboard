@@ -349,7 +349,7 @@
         <dt>Entwickelt von</dt><dd>Stefan Grosjean</dd>
         <dt>Läuft als</dt><dd id="info-modus">–</dd>
         <dt>Updates</dt><dd id="info-upd">–</dd>
-        <dt>Datenquellen</dt><dd>ThingSpeak (Steuerungen PV, Wallbox, Heizung, Boiler) · Open-Meteo (Wetter, Einstrahlung) · Tibber (VW ID.3, über Val Town)</dd>
+        <dt>Datenquellen</dt><dd>ThingSpeak (Steuerungen PV, Wallbox, Heizung, Boiler) · Open-Meteo (Wetter, Einstrahlung) · Tibber (VW ID.3, über den HausBroker-Pi)</dd>
         <dt>Android-Widget</dt><dd><a href="https://github.com/GrosjHOME/StefansHomeDashboard/releases/download/widget-latest/Zuhause-Widget.apk">Zuhause-Widget.apk herunterladen</a></dd>
         <dt>Quelltext</dt><dd><a href="https://github.com/GrosjHOME/StefansHomeDashboard" target="_blank" rel="noopener">GitHub · GrosjHOME/StefansHomeDashboard</a></dd>
       </dl>
@@ -365,7 +365,7 @@
     </div>
   </dialog>
 
-  <!-- Geraete: dieses Geraet und alle Geraete, die das Dashboard benutzen (Zaehler Val Town geraete.ts); gleiches Fenster wie die Anleitung -->
+  <!-- Geraete: dieses Geraet und alle Geraete, die das Dashboard benutzen (Zaehler im Cloudflare Worker, geraete.ts); gleiches Fenster wie die Anleitung -->
   <dialog id="geraete-dlg" class="dlg doku" aria-labelledby="geraete-titel">
     <div class="dlg-in">
       <div class="dlg-head"><h2 id="geraete-titel">📱 Geräte</h2><button class="dlg-x" aria-label="Schliessen">✕</button></div>
@@ -401,7 +401,7 @@ function j(u){ return fetch(u,{cache:"no-store"}).then(function(r){ if(r.ok) OFF
   .then(function(d){ OFFLINE.ok(); return d; },
         function(err){ return OFFLINE.holen(u).then(function(d){ if(d===undefined) throw err; return d; }); }); }
 /* ---- Offline: letzte Daten aus dem Cache ----
-   Jede erfolgreiche Datenabfrage (ThingSpeak, Open-Meteo, Val Town) wird im Cache Storage des Browsers gemerkt (je Abfrage
+   Jede erfolgreiche Datenabfrage (ThingSpeak, Open-Meteo, Cloudflare Worker) wird im Cache Storage des Browsers gemerkt (je Abfrage
    hoechstens alle 5 min neu, aelter als 3 Tage wird weggeraeumt). Schluessel = Adresse ohne Lese-Key und bei Bereichen (start=)
    ohne "end" (das Ende "jetzt" aendert sich bei jedem Abruf). Antworten aus dem Cache tragen __offline: holeBereich zaehlt sie als Luecke, damit
    die Tages-Caches (Aschebox, Bilanz, PV-Anteil) keinen halben Tag fest speichern. */
@@ -1775,7 +1775,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
     cfg.kpis.forEach(function(k){ if((k.ausFeeds||k.integrate) && k.channel) chans[String(k.channel)]=k.channel;
       if(k.pruef) chans[String(k.pruef.channel)]=k.pruef.channel; });
     var keys=Object.keys(chans), tok=ladeToken(mode);   // Tab und Zeitraum zu Beginn: eine langsame aeltere Antwort darf nichts Neueres ueberschreiben
-    // Optional (cfg.ereignisse): Ereignisse des Zeitraums von Val Town (z. B. exakt gemessene Pumpenpausen). Fehlt die Antwort,
+    // Optional (cfg.ereignisse): Ereignisse des Zeitraums vom Cloudflare Worker (z. B. exakt gemessene Pumpenpausen). Fehlt die Antwort,
     // ist das Ergebnis null und die Kennzahl faellt auf ihre Schaetzung aus den ThingSpeak-Daten zurueck.
     var ereignisP = cfg.ereignisse ? Promise.resolve().then(function(){ return cfg.ereignisse(zeitraumMs(mode)); }).catch(function(){ return null; }) : Promise.resolve(null);
     Promise.all([ereignisP].concat(keys.map(function(k){ var ch=chans[k];
@@ -1798,7 +1798,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
       // 7 Tage, die holeZeitraum vollstaendig liefert (frueher eigener Abruf in 2 Fenstern, weil days=7 nur ~5.5 Tage brachte).
       // Zeitraum fuer Rechnungen, die den Anteil an der Gesamtdauer brauchen (k.ausFeeds(feeds, {von, bis}))
       var ctx=zeitraumMs(mode);   // {von, bis} in ms - auch fuer den freien Zeitraum
-      ctx.ereignisse=ereignisse;  // Ereignisse aus Val Town (cfg.ereignisse) oder null
+      ctx.ereignisse=ereignisse;  // Ereignisse vom Worker (cfg.ereignisse) oder null
       cfg.kpis.forEach(function(k,ki){ if(!k.integrate && !k.ausFeeds)return; var el=g("kpi_"+ki); if(!el)return;
         var ch=k.channel||cfg.channel, dec=(k.dec!=null?k.dec:1), toKw=k.intScale;
         var wert=function(ff){ return k.ausFeeds ? k.ausFeeds(ff,ctx) : integKwh(ff,k.field,toKw); };
@@ -2431,7 +2431,7 @@ ASCHE.temps=function(){ return j("https://api.open-meteo.com/v1/forecast?latitud
   .catch(function(){ return {}; }); };
 // Ergebnis immer { l: [ISO, ...] aufsteigend, p: { ISO: Fuellstand beim Leeren in % } }; fehlt ein Anteil, gilt 100 %
 ASCHE.lokal=function(){ var l=[], p={}; try{ l=JSON.parse(localStorage.getItem("asche_leerungen")||"[]"); p=JSON.parse(localStorage.getItem("asche_anteile")||"{}"); }catch(e){} return {l:l, p:p}; };
-// s = Schnitzel-Daten von heizung.ts (Auffuellungen des Bunkers, Lager); null = in Val Town laeuft noch die alte asche.ts ohne Schnitzel
+// s = Schnitzel-Daten von heizung.ts (Auffuellungen des Bunkers, Lager); null = der Server liefert noch keine Schnitzel-Daten (alte Version ohne Schnitzel)
 ASCHE.leerungen=function(){ if(!ASCHE.URL){ var d=ASCHE.lokal(); d.s=null; return Promise.resolve(d); }
   return j(ASCHE.URL).then(function(r){ return {l:(r&&r.leerungen)||[], p:(r&&r.anteile)||{}, s:(r&&r.schnitzel)||null}; }); };
 // An heizung.ts senden (Token je Geraet einmal abfragen und merken); liefert die ganze Antwort
@@ -2620,7 +2620,7 @@ ASCHE.panel={
       'leerst du bei 50 %, zählt die Brennzeit doppelt; das erste Intervall beginnt am Saisonstart = erster Tag ab 1. September mit Feuer, Box dort leer). <b>Prognose</b> bis die Box voll ist (100 %): Brennzeit je Heizgradtag der letzten '+
       '14 Tage × Heizgradtage aus der 7-Tage-Temperaturprognose (Aussentemperatur 2 m, Open-Meteo), danach deren Mittel. '+
       'Rinde, Feuchte und Herkunft der Schnitzel ändern die Asche je Stunde – mit jeder eingetragenen Leerung wird die Kapazität genauer. '+
-      '<b>Asche geleert</b> trägt die Leerung mit dem gewählten Füllstand ein (Datum und Uhrzeit wählbar: ab der Uhrzeit zählt die Brennzeit schon zum neuen Intervall; die Füllstand-Auswahl bleibt im Browser gemerkt)'+(ASCHE.URL?'; gespeichert auf Val Town, Schreiben mit Token.':'; ohne Val-Town-Adresse nur in diesem Browser gespeichert.')+'</details></div>'+
+      '<b>Asche geleert</b> trägt die Leerung mit dem gewählten Füllstand ein (Datum und Uhrzeit wählbar: ab der Uhrzeit zählt die Brennzeit schon zum neuen Intervall; die Füllstand-Auswahl bleibt im Browser gemerkt)'+(ASCHE.URL?'; gespeichert im Cloudflare Worker, Schreiben mit Token.':'; ohne Server-Adresse nur in diesem Browser gespeichert.')+'</details></div>'+
       '<div id="vl-bunker"'+anz("bunker")+'><div id="sz-tab" class="tbl-wrap"></div></div>'+
       '<div id="vl-lager"'+anz("lager")+'><div id="lg-tab" class="tbl-wrap"></div></div>'+
       '<div id="vl-saison"'+anz("saison")+'>'+SAISON.htmlTab()+'</div></div>'; },
@@ -2679,7 +2679,7 @@ ASCHE.panel={
    - Inhalt jetzt = 20 m3 - Verbrauch x Austragung seit dem letzten Auffuellen (die Uhrzeit teilt den Tag wie bei der Asche).
    - Prognose bis SCHWELLE (10 %): Austragung je Heizgradtag x Heizgradtage der 7-Tage-Prognose, danach deren Mittel.
    - Lager: "Lager gefuellt" setzt den Bestand (m3), jedes Auffuellen zieht 20 m3 x (100 % - Rest) ab.
-   Gespeichert in heizung.ts (gleiche Adresse und gleicher Token wie die Asche), Blob "schnitzel_daten". */
+   Gespeichert in heizung.ts (gleiche Adresse und gleicher Token wie die Asche), KV-Schluessel "schnitzel_daten". */
 var SCHNITZEL={ BUNKER:20, LAGER:80, START_M3_H:0.5, SAISON_MAX:90, SCHWELLE:10, _t:0 };   // SAISON_MAX: mehr als ~90 m3 je Saison nur mit zugekauften Schnitzeln
 // Eintraege je Tag (mehrere am selben Tag: der letzte gilt): {f:[{ymd,ts,z,rest}], l:[{ymd,ts,z,m3}]} aufsteigend
 SCHNITZEL.daten=function(s){ s=s||{};
@@ -2757,7 +2757,7 @@ SCHNITZEL.tabellen=function(e, leer){
     sz.push({akt:false, titel:zeit(F.ts), gross:F.rest+" %", pct:F.rest, farbe:SCHNITZEL.farbe(F.rest),
       zellen:[fmt(ein,1)+" m³", au, ra], klein:["Rest vorher "+F.rest+" %", fmt(ein,1)+" m³ eingefüllt"].concat(h?["Austr. "+au, ra]:["erstes Auffüllen"])}); });
   ASCHE.verlauf(document.getElementById("sz-tab"), ["Auffüllung","Füllstand","Eingefüllt","Austragung","je h"], sz,
-    leer.s ? "Noch kein Auffüllen eingetragen – die Liste füllt sich mit jedem Eintrag." : "Val Town: alte asche.ts ohne Schnitzel – bitte durch heizung.ts ersetzen.");
+    leer.s ? "Noch kein Auffüllen eingetragen – die Liste füllt sich mit jedem Eintrag." : "Der Server liefert keine Schnitzel-Daten (alte Version) – Worker neu ausrollen (npx wrangler deploy im Ordner cloudflare).");
   // Balken wie bei Asche und Bunker: Bestand im Verhaeltnis zum Lager (80 m³ = voll), rot erst, wenn das Lager leer ist
   // leer: kurzer roter Ansatz statt eines leeren Balkens, damit das Rot sichtbar ist
   var lgPct=function(m3){ return m3<=0.5 ? 3 : m3/SCHNITZEL.LAGER*100; }, lgFarbe=function(m3){ return m3<=0.5 ? "var(--red)" : "var(--green)"; };
@@ -2806,13 +2806,13 @@ SCHNITZEL.panel={
         '<b>Störungszeit:</b> meldet die Austragung eine Störung (rot im Diagramm, zu lange gelaufen), zählt der ganze Lauf bis zur Störung plus die Störungsminuten als Störungszeit und <b>nicht</b> als Austragung (sie hat in dieser Zeit nichts gefördert). <b>Inhalt jetzt</b> = '+SCHNITZEL.BUNKER+' m³ − Verbrauch seit dem letzten Auffüllen (danach gilt der Bunker als voll; die Uhrzeit teilt den Tag). '+
         '<b>Prognose</b> bis '+SCHNITZEL.SCHWELLE+' %: Austragung je Heizgradtag der letzten 14 Tage × Heizgradtage der 7-Tage-Prognose, danach deren Mittel. '+
         '<b>Lager</b>: «Lager gefüllt» setzt den Bestand, jedes Auffüllen zieht die eingefüllte Menge ab; «reicht» = Auffüllungen von '+SCHNITZEL.SCHWELLE+' % auf 100 % und der Tag, an dem Lager und Bunker bis auf die Reserve leer wären (weit voraus nur grob). '+
-        'Gespeichert auf Val Town (heizung.ts), Schreiben mit demselben Token wie die Asche.</details>'+
+        'Gespeichert im Cloudflare Worker (heizung.ts), Schreiben mit demselben Token wie die Asche.</details>'+
       '</div>'; },
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     function sag(t,farbe){ var m=g("sz-msg"); if(m){ m.textContent=t; m.style.color=farbe||"var(--red)"; } }
     function neu(){ SCHNITZEL._t=0; SCHNITZEL.panel.load(); }
     // Schreiben nur, wenn heizung.ts die Schnitzel kennt - die alte asche.ts wuerde den Eintrag sonst als Asche-Leerung speichern
-    function bereit(){ return ASCHE.leerungen().then(function(d){ if(!d.s) throw new Error("in Val Town läuft noch die alte asche.ts – bitte durch heizung.ts ersetzen"); return d; }); }
+    function bereit(){ return ASCHE.leerungen().then(function(d){ if(!d.s) throw new Error("der Server liefert keine Schnitzel-Daten (alte Version) – Worker neu ausrollen"); return d; }); }
     function zeitAus(dId, tId){ var d=g(dId).value, hm=(tId && g(tId).value)||"12:00", ts=new Date(d+"T"+hm+":00").getTime();
       if(!d || isNaN(ts)) { sag("Bitte Datum und Uhrzeit prüfen."); return null; }
       if(ts>Date.now()+60000){ sag("Der Zeitpunkt liegt in der Zukunft – bitte prüfen."); return null; } return {ts:ts, d:d, hm:hm}; }
@@ -2843,7 +2843,7 @@ SCHNITZEL.panel={
       set("sz-prog", !r.leer.s ? "–" : !e.letzteTs ? "noch kein Auffüllen erfasst" : e.pct===null ? "–" : (tageTxt(e.prog)||"in mehr als 120 Tagen"), (e.prog && e.prog.tage!==null && e.prog.tage<=2) ? "var(--red)" : "");
       var herkunft = e.quelle==="auffuellungen" ? "Verbrauch aus "+e.nInt+" Auffüllung"+(e.nInt===1?"":"en") :
         e.quelle==="schaetzung" ? "Startwert: "+SCHNITZEL.START_M3_H+" m³ je Stunde Austragung" : "noch keine Austragung gemessen";
-      if(!r.leer.s) tag("Val Town: alte asche.ts ohne Schnitzel – bitte durch heizung.ts ersetzen", true);
+      if(!r.leer.s) tag("Der Server liefert keine Schnitzel-Daten (alte Version) – Worker neu ausrollen", true);
       else tag((e.letzteTs ? "seit Auffüllen "+ASCHE.fmtTag(ymdLocal(new Date(e.letzteTs)))+" (Rest vorher "+e.letzteRest+" %)" : "Auffüllen eintragen, dann startet die Rechnung")+" · "+herkunft);
       set("sz-inhalt", e.inhalt===null?"–":fmt(e.inhalt,1)); set("sz-austr", e.seitA===null?"–":fmt(e.seitA/60,1)); set("sz-stoer", e.stoerSeit===null?"–":fmt(e.stoerSeit,0), e.stoerSeit>0?"var(--red)":"");
       set("sz-letzte", e.letzteTs ? ASCHE.fmtZeit(e.letzteTs) : "–");
@@ -3107,25 +3107,25 @@ ZYKLEN.panel={
      (Fehlalarm am Tag nach der Reinigung, 13.11.2026). Anstieg = Jetzt - Bezug, beurteilt erst, wenn der Bezug feststeht
      (MIN_TAGE = 3 Tage nach der Reinigung): unter WARN K gruen, bis ROT K orange, ab ROT K rot = Reinigung empfohlen. Ab 5 Tagen nach der Reinigung zusaetzlich die
      Schaetzung, wann der Anstieg ROT K erreicht (Gerade durch die Tageswerte seit der Reinigung).
-   - Abgasfuehler gereinigt (Knopf "Abgasfuehler gereinigt", Blob "fuehler_reinigungen"): Ein sauberer Fuehler misst hoeher und
+   - Abgasfuehler gereinigt (Knopf "Abgasfuehler gereinigt", KV-Schluessel "fuehler_reinigungen"): Ein sauberer Fuehler misst hoeher und
      schneller (13.12.2026: die Abgas-Spitze stieg ohne Aenderung am Kessel um rund 15 K). Damit der Anstieg seit der Kessel-Reinigung
      weiter stimmt, wird ab dem Tag nach der Fuehler-Reinigung der Sprung abgezogen: Versatz = Median der ersten bis zu 3 Tage danach
      minus Median der letzten bis zu 3 Tage davor (beides ohne den Reinigungstag, davor nur Tage nach der letzten Kessel-Reinigung).
      Mehrere Fuehler-Reinigungen summieren sich. Die Grafik zeigt die korrigierten Werte, der Tooltip auch den gemessenen.
-   - Reinigungen: Val Town heizung.ts (Blob "kessel_reinigungen", Knopf "Kessel gereinigt", gleicher Token wie Asche). Liefert die
-     Val-Town-Datei das Feld "reinigungen" noch nicht (alte heizung.ts), werden sie nur in diesem Browser gefuehrt - nie an die alte
-     Datei geschickt, die sie sonst als Asche-Leerung speichern wuerde. */
-var REINIGUNG={ TAGE:30, MAX_TAGE:120, WARN:20, ROT:30, MIN_TAGE:3, _t:0, _vt:null };
+   - Reinigungen: Cloudflare Worker /heizung (heizung.ts, KV-Schluessel "kessel_reinigungen", Knopf "Kessel gereinigt", gleicher Token wie Asche).
+     Liefert der Server das Feld "reinigungen" nicht (alte Version), werden sie nur in diesem Browser gefuehrt - nie an die alte
+     Version geschickt, die sie sonst als Asche-Leerung speichern wuerde. */
+var REINIGUNG={ TAGE:30, MAX_TAGE:120, WARN:20, ROT:30, MIN_TAGE:3, _t:0, _srv:null };
 REINIGUNG.lokal=function(key){ try{ var a=JSON.parse(localStorage.getItem(key||"kessel_reinigungen")||"[]"); return Array.isArray(a)?a:[]; }catch(e){ return []; } };
-REINIGUNG._vtF=null; REINIGUNG.fuehler=[];   // Abgasfuehler-Reinigungen [ISO] (vtF: true = im Worker gespeichert)
-// {l: [ISO, ...] aufsteigend, vt: true = auf Val Town gespeichert}
-REINIGUNG.liste=function(){ if(!ASCHE.URL) return Promise.resolve({l:REINIGUNG.lokal(), vt:false});
-  return j(ASCHE.URL).then(function(r){ var vt=!!(r && Array.isArray(r.reinigungen)), vtF=!!(r && Array.isArray(r.fuehlerReinigungen)); REINIGUNG._vt=vt; REINIGUNG._vtF=vtF;
-    REINIGUNG.fuehler=(vtF?r.fuehlerReinigungen:REINIGUNG.lokal("fuehler_reinigungen")).slice().sort();
-    return {l:(vt?r.reinigungen:REINIGUNG.lokal()).slice().sort(), vt:vt}; }); };
+REINIGUNG._srvF=null; REINIGUNG.fuehler=[];   // Abgasfuehler-Reinigungen [ISO] (srvF: true = im Worker gespeichert)
+// {l: [ISO, ...] aufsteigend, srv: true = auf dem Server (Worker) gespeichert}
+REINIGUNG.liste=function(){ if(!ASCHE.URL) return Promise.resolve({l:REINIGUNG.lokal(), srv:false});
+  return j(ASCHE.URL).then(function(r){ var srv=!!(r && Array.isArray(r.reinigungen)), srvF=!!(r && Array.isArray(r.fuehlerReinigungen)); REINIGUNG._srv=srv; REINIGUNG._srvF=srvF;
+    REINIGUNG.fuehler=(srvF?r.fuehlerReinigungen:REINIGUNG.lokal("fuehler_reinigungen")).slice().sort();
+    return {l:(srv?r.reinigungen:REINIGUNG.lokal()).slice().sort(), srv:srv}; }); };
 // Abgasfuehler-Reinigung speichern: im Worker nur, wenn er das Feld kennt (ein aelterer Worker wuerde sie sonst als Asche-Leerung speichern)
 REINIGUNG.schreibenFuehler=function(method, zeit){
-  if(REINIGUNG._vtF) return ASCHE.senden(method, {art:"fuehler", zeit:zeit});
+  if(REINIGUNG._srvF) return ASCHE.senden(method, {art:"fuehler", zeit:zeit});
   var l=REINIGUNG.lokal("fuehler_reinigungen"); if(method==="POST"){ if(l.indexOf(zeit)<0) l.push(zeit); } else l=l.filter(function(z){ return z!==zeit; });
   l.sort(); try{ localStorage.setItem("fuehler_reinigungen", JSON.stringify(l)); }catch(e){} return Promise.resolve({fuehlerReinigungen:l}); };
 // Tageswerte mit abgezogenem Fuehler-Sprung: [{ymd, w}] -> gleiche Liste, w.asp korrigiert, w.aspRoh gemessen, w.versatz (siehe oben)
@@ -3138,7 +3138,7 @@ REINIGUNG.korrigieren=function(tage, rein, fuehler){ var R=REINIGUNG, mit=functi
   return tage.map(function(t){ if(!mit(t)) return t; var d=0; stufen.forEach(function(s){ if(t.ymd>s.ab) d+=s.d; });
     if(!d) return t; var w={}; Object.keys(t.w).forEach(function(k){ w[k]=t.w[k]; }); w.aspRoh=t.w.asp; w.asp=t.w.asp-d; w.versatz=d; return {ymd:t.ymd, w:w}; }); };
 REINIGUNG.schreiben=function(method, zeit){
-  if(REINIGUNG._vt) return ASCHE.senden(method, {art:"reinigung", zeit:zeit});
+  if(REINIGUNG._srv) return ASCHE.senden(method, {art:"reinigung", zeit:zeit});
   var l=REINIGUNG.lokal(); if(method==="POST"){ if(l.indexOf(zeit)<0) l.push(zeit); } else l=l.filter(function(z){ return z!==zeit; });
   l.sort(); try{ localStorage.setItem("kessel_reinigungen", JSON.stringify(l)); }catch(e){} return Promise.resolve({reinigungen:l}); };
 REINIGUNG.median=function(a){ if(!a.length) return null; var s=a.slice().sort(function(x,y){ return x-y; }); return s.length%2 ? s[(s.length-1)/2] : (s[s.length/2-1]+s[s.length/2])/2; };
@@ -3196,7 +3196,7 @@ REINIGUNG.zeichnen=function(tage, rein){ var g=function(id){ return document.get
     return b; });
   if(!bars.some(function(b){ return b.v>0; })) el.innerHTML='<div class="chart-empty">keine Heizzyklen in den letzten '+R.TAGE+' Tagen</div>';
   else barChart(el, bars, {unit:"°C", autoW:true, legend:[{color:"var(--green)", label:"Abgas-Spitze: bis +"+R.WARN+" K"}, {color:"var(--amber)", label:"bis +"+R.ROT+" K"}, {color:"var(--red)", label:"ab +"+R.ROT+" K"}, {color:"var(--muted)", label:"ohne Bezug"}, {color:"var(--blue)", dash:true, label:"◆ Kessel gereinigt"}].concat(fuehler.length ? [{color:"var(--amber)", dash:true, label:"◆ Abgasfühler gereinigt"}] : [])});
-  var m=g("rg-hinweis"); if(m) m.innerHTML=(ASCHE.URL && REINIGUNG._vt===false) ? '<span style="color:var(--amber)">Reinigungen werden zurzeit nur in diesem Browser gespeichert: in Val Town die neue <code>heizung.ts</code> hineinkopieren (README, Kessel-Reinigung).</span>' : ""; };
+  var m=g("rg-hinweis"); if(m) m.innerHTML=(ASCHE.URL && REINIGUNG._srv===false) ? '<span style="color:var(--amber)">Reinigungen werden zurzeit nur in diesem Browser gespeichert: der Server liefert sie noch nicht – den Worker neu ausrollen (README, Cloudflare Worker).</span>' : ""; };
 REINIGUNG.panel={
   reset:function(){ REINIGUNG._t=0; },
   html:function(){ return ""; },
@@ -3215,7 +3215,7 @@ REINIGUNG.panel={
         '<b>Nach der Reinigung</b> = Median der ersten bis zu 3 Tage nach dem Reinigungstag (der Tag selbst ist gemischt), <b>Vor der Reinigung</b> = die 3 Tage davor, <b>jetzt</b> = die letzten bis zu 3 Tage mit Heizzyklen, nach einer Reinigung nur Tage <b>nach</b> dem Reinigungstag (sonst fliesst der alte Belag ein). '+
         '<b>Anstieg</b> = jetzt − nach der Reinigung, beurteilt erst ab dem '+REINIGUNG.MIN_TAGE+'. Tag nach der Reinigung (vorher steht der Bezug noch nicht fest): bis +'+REINIGUNG.WARN+' K grün, bis +'+REINIGUNG.ROT+' K orange, ab +'+REINIGUNG.ROT+' K rot = Reinigung empfohlen. Ab 5 Tagen nach der Reinigung schätzt eine Gerade durch die Tageswerte, wann +'+REINIGUNG.ROT+' K erreicht sind. '+
         '<b>Abgasfühler gereinigt</b>: Ein sauberer Fühler misst höher (am 13.12.2026 rund 15 K). Ab dem Tag danach wird dieser Sprung abgezogen (Median der ersten bis zu 3 Tage danach minus die 3 Tage davor), damit der Anstieg seit der Kessel-Reinigung weiter stimmt; der Tooltip zeigt auch den gemessenen Wert. '+
-        'Auch andere Schnitzel (Feuchte) oder Luft verschieben die Abgastemperatur – die Anzeige ist ein Hinweis, kein Messgerät. <b>Kessel gereinigt</b> trägt die Reinigung ein (gespeichert auf Val Town wie die Asche-Leerungen, gleicher Token).</details></div>'; },
+        'Auch andere Schnitzel (Feuchte) oder Luft verschieben die Abgastemperatur – die Anzeige ist ein Hinweis, kein Messgerät. <b>Kessel gereinigt</b> trägt die Reinigung ein (gespeichert im Cloudflare Worker wie die Asche-Leerungen, gleicher Token).</details></div>'; },
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     function sag(t,farbe){ var m=g("rg-msg"); if(m){ m.textContent=t; m.style.color=farbe||"var(--red)"; } }
     function neu(){ REINIGUNG._t=0; REINIGUNG.panel.load(); }
@@ -3223,13 +3223,13 @@ REINIGUNG.panel={
       if(!d || isNaN(ts)){ sag("Bitte Datum und Uhrzeit prüfen."); return; }
       if(ts>Date.now()+60000){ sag("Die Reinigung liegt in der Zukunft – bitte die Uhrzeit prüfen."); return; }
       if(!confirm("Kessel-Reinigung am "+ASCHE.fmtTag(d)+" um "+hm+" Uhr eintragen?")) return;
-      (REINIGUNG._vt===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreiben("POST", new Date(ts).toISOString()); })
+      (REINIGUNG._srv===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreiben("POST", new Date(ts).toISOString()); })
         .then(function(){ sag("Reinigung eingetragen.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht gespeichert: "+e.message); }); });
     if(g("rg-fok")) g("rg-fok").addEventListener("click",function(){ var d=g("rg-d").value, hm=g("rg-t").value||"12:00", ts=new Date(d+"T"+hm+":00").getTime();
       if(!d || isNaN(ts)){ sag("Bitte Datum und Uhrzeit prüfen."); return; }
       if(ts>Date.now()+60000){ sag("Die Reinigung liegt in der Zukunft – bitte die Uhrzeit prüfen."); return; }
       if(!confirm("Reinigung des Abgasfühlers am "+ASCHE.fmtTag(d)+" um "+hm+" Uhr eintragen?")) return;
-      (REINIGUNG._vtF===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreibenFuehler("POST", new Date(ts).toISOString()); })
+      (REINIGUNG._srvF===null ? REINIGUNG.liste() : Promise.resolve()).then(function(){ return REINIGUNG.schreibenFuehler("POST", new Date(ts).toISOString()); })
         .then(function(){ sag("Fühler-Reinigung eingetragen.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht gespeichert: "+e.message); }); });
     // loescht den neuesten Eintrag, Kessel oder Fuehler
     if(g("rg-undo")) g("rg-undo").addEventListener("click",function(){ REINIGUNG.liste().then(function(d){ var f=REINIGUNG.fuehler, zk=d.l.length?d.l[d.l.length-1]:null, zf=f.length?f[f.length-1]:null;
@@ -3239,7 +3239,7 @@ REINIGUNG.panel={
       return (fu ? REINIGUNG.schreibenFuehler("DELETE", z) : REINIGUNG.schreiben("DELETE", z)).then(function(){ sag("Eintrag gelöscht.","var(--green)"); neu(); }); }).catch(function(e){ sag("Nicht gelöscht: "+e.message); }); }); },
   load:function(){ if(Date.now()-REINIGUNG._t<600000) return; REINIGUNG._t=Date.now(); var R=REINIGUNG;
     var heute=ymdLocal(new Date()), von=ymdLocal(new Date(Date.now()-(ZYKLEN.TAGE-1)*864e5));   // gleicher Bereich wie die Heizzyklen: die Abfrage wird geteilt
-    R.liste().catch(function(){ R._vt=null; R._vtF=null; R.fuehler=R.lokal("fuehler_reinigungen"); return {l:R.lokal(), vt:false}; }).then(function(rd){
+    R.liste().catch(function(){ R._srv=null; R._srvF=null; R.fuehler=R.lokal("fuehler_reinigungen"); return {l:R.lokal(), srv:false}; }).then(function(rd){
       // fuer Bezug und Vergleich auch die Tage um die letzte Reinigung, falls sie vor dem Bereich liegt (hoechstens MAX_TAGE zurueck)
       var rTag=rd.l.length ? ymdLocal(new Date(rd.l[rd.l.length-1])) : null, frueh=rTag ? ymdLocal(new Date(Date.parse(rTag+"T12:00:00")-10*864e5)) : null, grenze=ymdLocal(new Date(Date.now()-R.MAX_TAGE*864e5));
       if(frueh && frueh<grenze) frueh=grenze;
@@ -3660,11 +3660,11 @@ function pumpPauseGeschaetzt(ff){ var dp=zaehlerDeltas(ff,"field3","field2",1), 
   return best; }
 // Exakt gemessene Pausen: Der Pumpwerk-Logger misst jede Pause zwischen zwei Einschaltungen auf die Millisekunde und meldet sie
 // ueber den HausBroker (MQTT) und dessen Bridge an den Server (pumpwerk.ts, cloudflare/src/pumpwerk.ts; bis 12/2026 Val Town). Gibt es im Zeitraum
-// mindestens eine gemessene Pause, ersetzt sie die Schaetzung; sonst (keine Messung, Val Town nicht erreichbar) bleibt die Schaetzung.
+// mindestens eine gemessene Pause, ersetzt sie die Schaetzung; sonst (keine Messung, Server nicht erreichbar) bleibt die Schaetzung.
 // Grenze: Waehrend der Logger oder die Bridge nicht lief, fehlen Ereignisse - die kuerzeste gemessene Pause kann dann zu lang sein.
 var PUMPWERK_EREIGNISSE={ URL:"https://zuhause.zuhause-worker.workers.dev/pumpwerk" };
 // Ereignisse des Zeitraums {von, bis} (ms) holen -> { ereignisse:[...], zusammenfassung:{pause_min_s,...} } oder null
-// Bewusst ohne j()/Offline-Cache (jeder Zeitraum waere eine eigene Cache-Abfrage) und mit Zeitlimit: Antwortet Val Town nicht
+// Bewusst ohne j()/Offline-Cache (jeder Zeitraum waere eine eigene Cache-Abfrage) und mit Zeitlimit: Antwortet der Server nicht
 // innerhalb von 4 s, werden die Kacheln und Grafiken trotzdem gezeichnet (dann mit der Schaetzung).
 PUMPWERK_EREIGNISSE.hole=function(z){ if(!PUMPWERK_EREIGNISSE.URL) return Promise.resolve(null);
   var ctl=window.AbortController ? new AbortController() : null, t=setTimeout(function(){ if(ctl) ctl.abort(); }, 4000);
@@ -3863,7 +3863,7 @@ var PUMPE=simpleView({ channel:3484334, icon:PUMPE_SVG, title:"Pumpwerk", extra:
     var z=pumpZustand(f), grn=(z==="Ein"||z==="Läuft");
     return {html:pumpeSvg(grn?"#2e9e5b":"#2b83c7"), title:"Pumpe: "+z}; },
   tabelle:{ title:"Tagesübersicht", tage:14, rechne:function(ff){ return pumpTageHtml(pumpTage(ff)); },
-    note:"Je Kalendertag aus den sekundengenauen Zählern: <b>Starts</b>, <b>Laufzeit</b>, <b>Ø/Start</b> (Laufzeit je Start), <b>Max/h</b> (die meisten Starts in einer Stunde), <b>Kurz</b> (Anteil der Starts, bei denen die Pumpe insgesamt weniger als 30 s lief; ein Lauf über eine Minutengrenze zählt als ein Lauf) und <b>Nacht</b> (Starts zwischen 0 und 5 Uhr). Orange/rot: Kurz ab 30 % bzw. 50 %, Nacht ab 10 bzw. 20 Starts – ein Hinweis auf zu wenig Vordruck im Membranbehälter bzw. eine kleine Leckage. Ausgegraut: für den Tag fehlen Messwerte. Unabhängig vom gewählten Zeitraum. <b>Kürzeste Pause</b> (Kachel oben, folgt dem Zeitraum): Der Logger am Pumpwerk misst jede Pause zwischen zwei Einschaltungen auf die Millisekunde und meldet sie über den HausBroker an Val Town; gibt es im Zeitraum mindestens eine gemessene Pause, zeigt die Kachel die kürzeste davon («exakt gemessen»). Fehlen Messungen (Logger oder Bridge war aus, noch nichts im Zeitraum, Val Town antwortet nicht), ist es eine grobe Schätzung aus dem Minutentakt: meist eine obere Grenze (die Pause war höchstens so lang), abgeleitet aus Minuten, in denen die Pumpe nach vollem Lauf wieder startete oder mehrmals startete. Die Zusatzzeile unter dem Wert sagt, was gilt." },
+    note:"Je Kalendertag aus den sekundengenauen Zählern: <b>Starts</b>, <b>Laufzeit</b>, <b>Ø/Start</b> (Laufzeit je Start), <b>Max/h</b> (die meisten Starts in einer Stunde), <b>Kurz</b> (Anteil der Starts, bei denen die Pumpe insgesamt weniger als 30 s lief; ein Lauf über eine Minutengrenze zählt als ein Lauf) und <b>Nacht</b> (Starts zwischen 0 und 5 Uhr). Orange/rot: Kurz ab 30 % bzw. 50 %, Nacht ab 10 bzw. 20 Starts – ein Hinweis auf zu wenig Vordruck im Membranbehälter bzw. eine kleine Leckage. Ausgegraut: für den Tag fehlen Messwerte. Unabhängig vom gewählten Zeitraum. <b>Kürzeste Pause</b> (Kachel oben, folgt dem Zeitraum): Der Logger am Pumpwerk misst jede Pause zwischen zwei Einschaltungen auf die Millisekunde und meldet sie über den HausBroker an den Cloudflare Worker; gibt es im Zeitraum mindestens eine gemessene Pause, zeigt die Kachel die kürzeste davon («exakt gemessen»). Fehlen Messungen (Logger oder Bridge war aus, noch nichts im Zeitraum, der Worker antwortet nicht), ist es eine grobe Schätzung aus dem Minutentakt: meist eine obere Grenze (die Pause war höchstens so lang), abgeleitet aus Minuten, in denen die Pumpe nach vollem Lauf wieder startete oder mehrmals startete. Die Zusatzzeile unter dem Wert sagt, was gilt." },
   kpis:[
     {field:"field1",label:"Pumpe",map:function(v){ return v>=0.5 ? "Läuft" : "Steht"; },
       ausLetzten:function(f){ var z=pumpZustand(f); return {text:z, color:PUMPE_ZUSTAND_FARBE[z]}; }},
@@ -3879,9 +3879,9 @@ var PUMPE=simpleView({ channel:3484334, icon:PUMPE_SVG, title:"Pumpwerk", extra:
     {label:"Max. Starts pro Stunde",unit:"×/h",dec:0,ausFeeds:pumpStartsProStunde},
     {label:"Ø Laufdauer je Start",unit:"s",dec:0,ausFeeds:pumpLaufdauerJeStart},
     {label:"Kurzläufe unter "+PUMPE_KURZ_S+" s",unit:"%",dec:0,ausFeeds:pumpKurzlaeufe},
-    // Exakt gemessen (Logger -> HausBroker -> Val Town), sonst Schätzung aus den Minutenwerten; die Zusatzzeile sagt, was gilt
+    // Exakt gemessen (Logger -> HausBroker -> Cloudflare Worker), sonst Schätzung aus den Minutenwerten; die Zusatzzeile sagt, was gilt
     {label:"Kürzeste Pause",unit:"s",dec:pumpPauseDez,ausFeeds:pumpKuerzestePause,
-      unter:{ausFeeds:pumpKuerzestePauseUnter, titel:"Kürzeste Pause zwischen zwei Einschaltungen im Zeitraum. Exakt gemessen: der Logger am Pumpwerk misst jede Pause auf die Millisekunde und meldet sie über den HausBroker an Val Town. Ohne Messung im Zeitraum (oder wenn Val Town nicht antwortet) eine Schätzung aus den Minutenwerten von ThingSpeak, meist nur eine obere Grenze."}}
+      unter:{ausFeeds:pumpKuerzestePauseUnter, titel:"Kürzeste Pause zwischen zwei Einschaltungen im Zeitraum. Exakt gemessen: der Logger am Pumpwerk misst jede Pause auf die Millisekunde und meldet sie über den HausBroker an den Cloudflare Worker. Ohne Messung im Zeitraum (oder wenn der Worker nicht antwortet) eine Schätzung aus den Minutenwerten von ThingSpeak, meist nur eine obere Grenze."}}
   ],
   ereignisse:PUMPWERK_EREIGNISSE.hole,
   charts:[
@@ -4575,7 +4575,7 @@ var PI={ URL:"http://192.168.0.50:8080/" };
 
 /* ================= Geraete-Zaehler =================
    Jedes Geraet (Browser) bekommt eine zufaellige Kennung (localStorage, 16 Hex-Zeichen) und meldet sich damit beim Oeffnen
-   (hoechstens alle 30 min) bei Val Town geraete.ts - zusammen mit groben Angaben (Browser, Betriebssystem, App oder Browser,
+   (hoechstens alle 30 min) beim Cloudflare Worker (/geraete, geraete.ts) - zusammen mit groben Angaben (Browser, Betriebssystem, App oder Browser,
    Bildschirm, Sprache). Keine IP-Adresse, keine Namen. Das Info-Fenster zeigt die Zahlen und, wenn das Passwort (asche_token)
    auf diesem Geraet eingegeben ist, die Liste der Geraete - so sieht man, ob immer dasselbe Geraet kommt (gleiche Kennung). */
 var GERAETE={ URL:"https://zuhause.zuhause-worker.workers.dev/geraete", ID_KEY:"zuhause_geraet_id", PING_KEY:"zuhause_ping_t", PING_MIN:30 };
