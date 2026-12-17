@@ -2990,7 +2990,9 @@ var HEIZ_VERSIONEN=[
   ["2023-12-27","1.0.0.52","Gluterhaltungspause 35 min, aufheizen 3 °C über Minimum"],
   ["2025-02-05","1.0.0.53","Initialwerte, I-Anteil früher zurücknehmen"],
   ["2026-01-31","1.0.0.54","Regelung auf Mitteltemperatur (weniger Takten)"],
-  ["2026-03-30","1.0.0.55","Bugfix: Luft schliessen bei zu hohem Kessel"]];
+  ["2026-03-30","1.0.0.55","Bugfix: Luft schliessen bei zu hohem Kessel"],
+  ["2026-05-27","1.0.0.56","Diverse Initialwerte angepasst, DB-Adressen neu"],
+  ["2026-07-22","1.0.0.57","Schnitzelvorschub neu strukturiert, Division durch 0 abgesichert (Verhalten unverändert)"]];
 HEIZ_VERSIONEN.FARBE="#7a5cc7";
 // Versionen von..bis (YYYY-MM-DD, inklusive) als Marker am Balken: f = Lage im Zeitraum, Tooltip-Zeilen (hoechstens 4, sonst "und n weitere")
 HEIZ_VERSIONEN.marke=function(b, von, bis){ var v=HEIZ_VERSIONEN.filter(function(x){ return x[0]>=von && x[0]<=bis; }); if(!v.length) return b;
