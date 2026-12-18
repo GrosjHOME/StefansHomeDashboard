@@ -509,7 +509,23 @@ function el(html){ var d=document.createElement("div"); d.innerHTML=html; return
 var KEYS={ 172430:"6GIAGINL9VN4CTL8", 3484334:"FLN0B77PU7DVEVYX" };
 function api(ch,path,withKey){ var u="https://api.thingspeak.com/channels/"+ch+path, k=KEYS[ch]; if(k) u+=(path.indexOf("?")>=0?"&":"?")+"api_key="+k; return u; }
 
-/* Zeit-Liniendiagramm (1..n Serien) */
+/* Luecken in einer Zeitreihe: Abschnitt i = pts[i] -> pts[i+1] ist eine Luecke, wenn dort mehr als dreimal so lange
+   wie ueblich keine Daten kamen. "Ueblich" ist der Median der Abstaende in der Naehe (je 8 davor/danach, ohne den
+   Abschnitt selbst): so zaehlt der 3-Minuten-Takt der PV in der Nacht nicht als Luecke, gegenueber dem 1-Minuten-Takt
+   am Tag. 15 s Toleranz fuer Zeitversatz der Eintraege. Liefert ein Array von true/false je Abschnitt. */
+function lueckenAbschnitte(pts){
+  var n=pts.length, dt=[], res=[], i, j;
+  for(i=0;i<n-1;i++) dt.push(pts[i+1].t.getTime()-pts[i].t.getTime());
+  for(i=0;i<n-1;i++){ var nb=[];
+    for(j=Math.max(0,i-8); j<=Math.min(n-2,i+8); j++) if(j!==i && dt[j]>0) nb.push(dt[j]);
+    if(nb.length<3){ res.push(false); continue; }
+    nb.sort(function(a,b){ return a-b; });
+    res.push(dt[i] > 3*nb[nb.length>>1]+15000); }
+  return res;
+}
+/* Zeit-Liniendiagramm (1..n Serien)
+   opts.luecken: Abschnitte ohne Daten (siehe lueckenAbschnitte) gepunktet statt als durchgezogene Linie zeichnen und die Flaeche
+   dort unterbrechen. Nicht fuer Reihen mit Einzelereignissen (s.ohneLuecken), Stufen, Waagrechte und Balken. */
 function lineChart(holder, series, opts){
   opts=opts||{};
   var hasRight = series.some(function(s){ return s.axis==="right"; });
@@ -561,6 +577,9 @@ function lineChart(holder, series, opts){
   if(hasRight && opts.y2Marks) opts.y2Marks.forEach(function(m){
     yl+='<text x="'+(W-padR+8)+'" y="'+(Y2(m.v)+7)+'" text-anchor="start" font-size="21" fill="'+rColor+'">'+m.label+'</text>'; });
   var paths="";
+  // gepunktet: runde Punkte (Strichlaenge ~0, Abstand 7), Linie gestrichelt sind Prognose/Schwellen schon
+  var LUECKE_ATTR=' stroke-dasharray="0.1 7" stroke-linecap="round"';
+  function lueckenOf(s){ return (opts.luecken && !s.ohneLuecken && !s.dash && !s.step && !s.quer && !s.halten && !s.bars && s.bandFrac==null && s.pts.length>3) ? lueckenAbschnitte(s.pts) : null; }
   series.forEach(function(s){ if(s.bars){   // Balkenreihe (z. B. Laufsekunden pro Minute): ein Balken je Punkt, Breite = Abstand der Punkte
       var YB=YF(s), bw=Math.max(3,Math.min(14,(W-padL-padR)/Math.max(1,s.pts.length)*0.9));
       s.pts.forEach(function(p){ if(p.v==null||(p.v<=0&&!(p.n>0)))return; var x=X(p.t.getTime()), y=YB(p.v);   // Start ohne Laufsekunden in dieser Minute: nur der Marker
@@ -568,12 +587,18 @@ function lineChart(holder, series, opts){
         if(p.n>0) paths+='<circle cx="'+x+'" cy="'+(y-7)+'" r="'+Math.min(6,2.5+p.n)+'" fill="'+(s.markColor||"var(--amber)")+'"/>'; });
       return; }
     if(s.pts.length<2)return; var YS=YF(s);
+    var gl=lueckenOf(s);   // Luecken je Abschnitt oder null
     if(s.segColor){ // segmentweise Faerbung nach Wert
       for(var q=0;q<s.pts.length-1;q++){ var p0=s.pts[q],p1=s.pts[q+1]; if(p0.v==null||p1.v==null)continue;
-        paths+='<path d="M '+X(p0.t.getTime())+' '+YS(p0.v)+' L '+X(p1.t.getTime())+' '+YS(p1.v)+'" fill="none" stroke="'+s.segColor(p0.v,p0)+'" stroke-width="2" stroke-linejoin="round"/>'; }
+        paths+='<path d="M '+X(p0.t.getTime())+' '+YS(p0.v)+' L '+X(p1.t.getTime())+' '+YS(p1.v)+'" fill="none" stroke="'+s.segColor(p0.v,p0)+'" stroke-width="2" stroke-linejoin="round"'+(gl&&gl[q]?LUECKE_ATTR:'')+'/>'; }
     } else { var yb = s.bandFrac!=null ? (padT+(H-padT-padB)*(1-s.bandFrac)) : null;
-      var d="", pen=false; s.pts.forEach(function(p){ if(p.v==null){ pen=false; return; } d+=(pen?" L ":"M ")+X(p.t.getTime())+" "+(yb!=null?yb:YS(p.v)); pen=true; });
-      paths+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="'+(s.width||2)+'" stroke-linejoin="round" stroke-linecap="round"'+(s.dash?' stroke-dasharray="5 4"':'')+'/>'; } });
+      var d="", dl="", pen=false, lx=0, ly=0;
+      s.pts.forEach(function(p,k){ if(p.v==null){ pen=false; return; }
+        var px=X(p.t.getTime()), py=(yb!=null?yb:YS(p.v));
+        if(pen && gl && gl[k-1]){ dl+="M "+lx+" "+ly+" L "+px+" "+py+" "; pen=false; }   // Luecke: gepunktet verbinden, die Linie beginnt danach neu
+        d+=(pen?" L ":"M ")+px+" "+py; pen=true; lx=px; ly=py; });
+      paths+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="'+(s.width||2)+'" stroke-linejoin="round" stroke-linecap="round"'+(s.dash?' stroke-dasharray="5 4"':'')+'/>';
+      if(dl) paths+='<path d="'+dl+'" fill="none" stroke="'+s.color+'" stroke-width="'+(s.width||2)+'"'+LUECKE_ATTR+'/>'; } });
   // Punkt-Marker: bei opts.dots oder wenn eine Serie nur aus einem Punkt besteht
   // (dann waere sonst keine Linie sichtbar, z.B. erster Tag der Verlust-Diagnose).
   series.forEach(function(s){ if(s.bandFrac!=null||s.segColor)return; var YS=YF(s);
@@ -583,8 +608,9 @@ function lineChart(holder, series, opts){
   // Grundlinie gefuellt, Luecken (null) unterbrechen die Flaeche.
   var fill="";
   series.forEach(function(s){ if(!s.fill||s.pts.length<2)return; var YS=YF(s), by=H-padB;
-    var gid="g"+Math.random().toString(36).slice(2), d="", open=false, lastX=null;
-    s.pts.forEach(function(p){ if(p.v==null){ if(open){ d+=" L "+lastX+" "+by+" Z"; open=false; } return; }
+    var gid="g"+Math.random().toString(36).slice(2), d="", open=false, lastX=null, gl=lueckenOf(s);
+    s.pts.forEach(function(p,k){ if(p.v==null){ if(open){ d+=" L "+lastX+" "+by+" Z"; open=false; } return; }
+      if(open && gl && gl[k-1]){ d+=" L "+lastX+" "+by+" Z"; open=false; }   // Luecke: Flaeche endet, neue beginnt nach der Luecke
       var x=X(p.t.getTime()), y=YS(p.v);
       if(!open){ d+="M "+x+" "+by+" L "+x+" "+y; open=true; } else { d+=" L "+x+" "+y; }
       lastX=x; });
@@ -1065,8 +1091,8 @@ PV.loadTrackers=function(){
       if(pp.U6)for(var c2=0;c2<3;c2++)SU[3+c2].push({t:tt,v:pp.U6[c2]}); });
     function mk(A){ return [{color:cols[0],pts:A[0]},{color:cols[1],pts:A[1]},{color:cols[2],pts:A[2]},
       {color:cols[0],dash:true,pts:A[3]},{color:cols[1],dash:true,pts:A[4]},{color:cols[2],dash:true,pts:A[5]}].filter(function(s){return s.pts.length>1;}); }
-    if(g("chart-strom")) lineChart(g("chart-strom"),mk(SI),{unit:"A"});
-    if(g("chart-spannung")) lineChart(g("chart-spannung"),mk(SU),{unit:"V",zero:false});
+    if(g("chart-strom")) lineChart(g("chart-strom"),mk(SI),{unit:"A",luecken:true});
+    if(g("chart-spannung")) lineChart(g("chart-spannung"),mk(SU),{unit:"V",zero:false,luecken:true});
     PV._stand.tracker=tok;
   }).catch(pvFehler("tracker", tok, function(){   // sonst bliebe "wird geladen…" bzw. der alte Zeitraum stehen
     ["chart-strom","chart-spannung","tracker-holder"].forEach(function(id){ var e=g(id); if(e) e.innerHTML='<div class="chart-empty">Daten konnten nicht geladen werden.</div>'; }); }));
@@ -1446,7 +1472,7 @@ PV.loadPower=function(){
       } else { while(a<b && pp[a+1].v<=0.05) a++; while(b>a && pp[b-1].v<=0.05) b--; }
       if(pp.length>1) series.push({color:"var(--blue)",dash:true,width:2,pts:pp.slice(a,b+1)});
       leg=[{color:"var(--green)",label:"Ist"},{color:"var(--blue)",dash:true,label:"Prognose von "+hhmm(Date.parse(mp.erstellt))+" Uhr (~"+mp.tagesKwh+" kWh)"}]; }
-    lineChart(holder,series,{unit:"kW",legend:series.length>1?leg:null});
+    lineChart(holder,series,{unit:"kW",legend:series.length>1?leg:null,luecken:true});
   }).catch(function(){ if(holder && ladeToken(PV.period)===tok) holder.innerHTML='<div class="chart-empty">Daten konnten nicht geladen werden.</div>'; });
 };
 /* ---- Energie-Historie: schnelle Endpunkt-Abfragen + localStorage-Cache ----
@@ -1855,7 +1881,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
             }
             // Ein Punkt je Lauf (pumpLaeufe), am Ende des Laufs; die Punkte werden direkt verbunden
             var lp=pumpLaeufe(dl).map(function(l,q){ return {t:new Date(l.ende+q%1000), v:l.sec}; });
-            return {color:ln.color, width:ln.width, axis:ln.axis, dec:ln.dec, dots:ln.dots, fmt:ln.fmt, pts:lp};
+            return {color:ln.color, width:ln.width, axis:ln.axis, dec:ln.dec, dots:ln.dots, fmt:ln.fmt, ohneLuecken:true, pts:lp};   // Einzelereignisse: lange Pausen sind normal
           }
           if(ln.deltaBar){   // Differenz zweier Zaehler je Meldung: Laufsekunden pro Minute (0-60) + Zahl der Starts
             // Zaehler sind sekundengenau, daher geht auch ein Lauf zwischen zwei Meldungen nicht verloren.
@@ -1919,7 +1945,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
           if(fc.length){ var t=new Date(fc[fc.length-1].created_at); if(!chTs||t<chTs) chTs=t; } }); });
         if(g("ct_"+i)){ if(chTs) standZeit(g("ct_"+i), chTs); else { g("ct_"+i).removeAttribute("data-ts"); g("ct_"+i).textContent=""; } }
         // autoW: Zeichenbreite = Pixelbreite (mind. 1000) - noetig, wenn eine Grafik die volle Breite hat
-        lineChart(holder, series, {unit:c.unit, zero:c.zero, padL:c.padL, yMin:yMin, yMax:yMax, yTicks:yTicks, unit2:c.unit2, zero2:c.zero2, yMin2:c.yMin2, yMax2:c.yMax2, y2Fmt:c.y2Fmt, y2Color:c.y2Color, y2Marks:c.y2Marks, padR:c.padR, autoW:true});
+        lineChart(holder, series, {unit:c.unit, zero:c.zero, padL:c.padL, yMin:yMin, yMax:yMax, yTicks:yTicks, unit2:c.unit2, zero2:c.zero2, yMin2:c.yMin2, yMax2:c.yMax2, y2Fmt:c.y2Fmt, y2Color:c.y2Color, y2Marks:c.y2Marks, padR:c.padR, autoW:true, luecken:true});
       });
       if(g("err2"))g("err2").textContent="";
     }).catch(function(){ if(ladeToken(mode)===tok && g("err2"))g("err2").textContent="Daten konnten nicht geladen werden."; });
