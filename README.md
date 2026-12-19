@@ -592,6 +592,27 @@ gespeichert und sind auf anderen Geräten nicht sichtbar.
 
 </details>
 
+## Heizzyklen 2014/15 bis 2016/17 (aus den SD-Logs)
+
+Das Diagramm «Heizzyklen & Gluterhaltung» (Ansicht Monate/Saisons) reicht bis zur Saison 2014/15 zurück. ThingSpeak hatte damals
+aber weder den Abgasfühler (erst seit 3.5.2017) noch lückenlose Daten, darum stammen diese drei Saisons aus den alten SD-Karten-Logs
+der Steuerung (`HZ\<Jahr>\<Monat>\<Tag>.TXT`, 5-s-Takt, Zeile `H:M:S;t1;Wert;t2;Wert;…`, t1 = Kessel oben).
+
+- **Daten**: je Tag ein Wert in der Konstante `HZ_SD` in `dashboard/index.html` (25.12.2014 bis 16.5.2017, `null` = kein brauchbarer
+  Tag). Ab 17.5.2017 kommen die Tage wie bisher von ThingSpeak (Abgasregel, Gluterhaltung).
+- **Zählweise**: Hochpunkte der Kesseltemperatur mit 4 K Gegenbewegung (gleiche Methode wie in `Heizzyklen-Auswertung-2010-2026.xlsx`,
+  dort Tag für Tag identisch reproduziert). Auf Tagen mit Abgasfühler liegt diese Zählung bei 98 % der heutigen Regel (917 Tage
+  verglichen, 2017 bis 2022). Gluterhaltung ist so nicht erkennbar, darum 0.
+- **Auswahl**: nur Tage der Heizperiode (Einschalten bis Ausschalten) mit mindestens 20 Stunden Messdaten; ausgelassen ist der
+  1.11. bis 1.12.2015 (Uhr der Steuerung falsch, die Dateien enthalten 2 bis 3 verschiedene Tage, das Datum ist nicht zuzuordnen).
+  Damit decken die Saisons 26.12.2014 bis 17.4.2015, 24.9.2015 bis 22.5.2016 und 8.10.2016 bis 15.5.2017 ab; 2014 liegen nur
+  die Tage ab 25.12. vor, für 2018 gibt es keine SD-Daten.
+- **Anzeige**: Balken mit «*» (Tooltip: «n Tage aus der Kesseltemperatur gezählt»), Hinweis unter dem Diagramm. Die Saison-Bilanz
+  (`hz_bilanz2`) enthält diese Saisons nicht, sie bleibt bei ThingSpeak. Programmversionen vor Mai 2017 sind nicht datiert, darum
+  gibt es dort keine violetten Marker.
+- **Neu erzeugen**: die Tabelle wurde einmalig aus den SD-Dateien gerechnet (Skripte nicht im Repo); die SD-Daten selbst liegen
+  nicht im Repo.
+
 ## Kessel-Reinigung
 
 Belag im Wärmetauscher lässt weniger Wärme ins Wasser, das Abgas wird heisser. Nach der Reinigung vom 12.11.2026 fielen die

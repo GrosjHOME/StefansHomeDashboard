@@ -3028,23 +3028,40 @@ HEIZ_VERSIONEN.marke=function(b, von, bis){ var v=HEIZ_VERSIONEN.filter(function
   var zeilen=v.slice(0,4).map(function(x){ return '<span style="color:'+HEIZ_VERSIONEN.FARBE+'">◆ V'+x[1]+'</span> '+(+x[0].slice(8))+"."+(+x[0].slice(5,7))+"."+x[0].slice(0,4)+": "+x[2]; });
   if(v.length>4) zeilen.push("und "+(v.length-4)+" weitere");
   b.tipExtra=(b.tipExtra?b.tipExtra+"<br>":"")+zeilen.join("<br>"); return b; };
-var ZYKLEN={ TAGE:30, AUTO:70, _t:0, _laeuft:false, _tage30:null, _d:{}, _temps:{}, jahr:null };   // AUTO: so viele fehlende Tage holt die Ansicht ohne Knopf
+/* Heizzyklen je Tag aus den SD-Logs der Steuerung, solange es noch keinen Abgasfuehler gab (25.12.2014 bis Ende der Saison 2016/17 am
+   16.5.2017; ThingSpeak hatte bis 2.5.2017 kein Abgasfeld, die Saisons waeren sonst leer, und liefert danach in den ersten Wochen des
+   Fuehlers verrauschte Werte: bis zu 600 Glutstoesse an einem Tag). Gezaehlt sind die Hochpunkte der Kesseltemperatur
+   (t1) mit 4 K Gegenbewegung, wie in der Auswertung "Heizzyklen-Auswertung-2010-2026" (Repo HeizungTiba, Tag fuer Tag identisch).
+   Gegenprobe an 917 Tagen mit Abgas (2017-2022): 0.98 x die Heizzyklen der Dashboard-Regel; Gluterhaltung ist so nicht erkennbar.
+   Nur Tage der Heizperiode (Einschalten bis Ausschalten) mit mindestens 20 Stunden Messdaten, sonst null. Weggelassen ist der 1.11. bis
+   1.12.2015: die Uhr der Steuerung lief falsch, die Dateien enthalten 2 bis 3 verschiedene Tage (45-72 h), das Datum ist nicht
+   zuzuordnen (pro Datei gezaehlt waeren 2015/16 sonst 26.0 statt 22.1 Heizzyklen je Tag). Index = Tage seit ab;
+   bis "bis" (Ende der Saison 2016/17) kommt nichts von ThingSpeak, spaetere Tage dort schon. */
+var HZ_SD={ ab:"2014-12-25", bis:"2017-05-31", jahre:[2014,2015,2016], z:[null,31,32,37,35,34,31,31,29,29,25,21,27,27,25,26,19,24,28,22,26,25,25,31,30,30,28,32,33,34,32,32,28,29,28,26,27,28,34,38,32,33,29,34,25,37,34,32,44,36,32,32,41,35,31,38,36,33,42,42,41,44,39,37,39,34,33,32,41,33,33,35,45,40,39,36,39,37,36,41,39,40,34,34,35,30,36,32,33,27,27,29,31,36,37,37,35,33,null,32,29,31,29,null,null,null,null,23,18,18,null,17,22,26,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,21,19,18,17,21,21,18,19,17,14,14,13,13,16,16,15,17,16,16,17,20,22,24,25,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,21,23,23,26,null,null,28,27,24,26,26,26,29,26,32,36,35,36,36,31,30,31,29,30,28,27,26,25,23,23,22,21,22,24,28,25,25,26,24,23,27,26,25,25,24,26,21,27,25,26,34,22,19,22,26,27,30,28,29,29,28,27,31,27,24,26,23,25,25,21,25,19,22,24,23,25,22,20,19,20,21,20,22,23,23,20,34,20,28,24,22,23,20,20,17,23,31,36,28,16,26,26,20,18,15,22,19,21,22,15,18,17,21,25,23,20,19,19,14,16,21,22,15,21,21,18,14,14,8,8,8,8,17,21,22,21,19,20,14,20,16,12,9,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,34,32,22,34,30,27,22,21,19,24,24,27,25,29,27,29,24,22,21,19,25,30,26,26,23,27,26,32,33,31,24,25,34,31,31,32,31,31,31,28,26,28,26,29,28,24,26,27,29,25,24,26,31,26,29,38,35,32,33,31,28,31,30,30,30,28,30,28,29,26,33,32,29,26,30,30,29,38,34,30,31,32,36,34,31,34,33,28,37,37,39,33,39,35,39,32,29,33,34,38,33,34,39,35,40,32,41,33,38,34,40,29,37,38,36,34,36,32,36,31,33,32,32,32,33,33,35,32,30,37,36,33,32,34,32,31,32,37,26,27,30,31,31,33,36,35,31,34,35,29,29,31,34,33,32,40,41,35,34,31,27,35,31,30,32,32,28,34,30,33,27,27,25,23,24,26,27,19,26,28,30,25,22,22,21,18,26,23,29,25,26,24,23,26,24,24,20,21,17,21,24,25,31,28,27,30,32,31,32,27,28,30,23,20,16,14,15,13,14,7,null] };
+HZ_SD.tag=function(ymd){ var i=Math.round((Date.parse(ymd+"T00:00:00Z")-Date.parse(HZ_SD.ab+"T00:00:00Z"))/864e5), z=(i>=0 && i<HZ_SD.z.length) ? HZ_SD.z[i] : null;
+  return {ymd:ymd, w: z===null ? {brenn:0, austr:0, stoer:0, zyk:0, glut:0, n:0} : {brenn:0, austr:0, stoer:0, zyk:z, glut:0, n:17280, nae:1}}; };
+var ZYKLEN={ TAGE:30, AUTO:70, AB:2014, _t:0, _laeuft:false, _tage30:null, _d:{}, _temps:{}, jahr:null };   // AUTO: so viele fehlende Tage holt die Ansicht ohne Knopf
 ZYKLEN.MODI={tage:"Tage", monate:"Monate", saisons:"Saisons"};
 ZYKLEN.modus=function(){ var m=lsGet("zy_modus"); return ZYKLEN.MODI[m]?m:"tage"; };
 // Tage einer Saison ohne gemerkte Glutstoss-Zaehlung (abgeschlossene Tage) - so viel muesste geholt werden
 ZYKLEN.fehlend=function(jahr){ var b=SAISON.bereich(jahr), heute=ymdLocal(new Date()), n=0;
-  for(var y=b.von; y<=b.bis && y<heute; y=ASCHE.folgetag(y)){ var c=lsGet("hz_tag4_"+y), w=null; try{ w=c?JSON.parse(c):null; }catch(e){} if(!w || w.glut===undefined) n++; }
+  for(var y=b.von; y<=b.bis && y<heute; y=ASCHE.folgetag(y)){ if(y<=HZ_SD.bis) continue; var c=lsGet("hz_tag4_"+y), w=null; try{ w=c?JSON.parse(c):null; }catch(e){} if(!w || w.glut===undefined) n++; }
   return n; };
 // Tage einer Saison (monatsweise nacheinander, mit Glutstoessen) und deren Temperaturen
 ZYKLEN.saison=function(jahr, schritt){ var b=SAISON.bereich(jahr), monate=[], v=b.von, alle=[];
   while(v<=b.bis){ var d=new Date(v+"T12:00:00"), ende=ymdLocal(new Date(d.getFullYear(), d.getMonth()+1, 0)); if(ende>b.bis) ende=b.bis; monate.push([v,ende]); v=ASCHE.folgetag(ende); }
-  return monate.reduce(function(p,m){ return p.then(function(){ if(schritt) schritt(m[0]); return ASCHE.tage(m[0], m[1], true).then(function(t){ alle=alle.concat(t); }); }); }, Promise.resolve())
+  return monate.reduce(function(p,m){ return p.then(function(){ if(schritt) schritt(m[0]); return ZYKLEN.tageGemischt(m[0], m[1]).then(function(t){ alle=alle.concat(t); }); }); }, Promise.resolve())
     .then(function(){ return ZYKLEN.temps(jahr); }).then(function(temps){ ZYKLEN._d[jahr]={tage:alle, temps:temps}; }); };
+// Tage von..bis: bis HZ_SD.bis aus der SD-Tabelle (kein Download), danach von ThingSpeak
+ZYKLEN.tageGemischt=function(von, bis){ var sd=[], v=von; while(v<=bis && v<=HZ_SD.bis){ sd.push(HZ_SD.tag(v)); v=ASCHE.folgetag(v); }
+  if(v>bis) return Promise.resolve(sd);
+  return ASCHE.tage(v, bis, true).then(function(t){ return sd.concat(t); }); };
 ZYKLEN.temps=function(jahr){ if(ZYKLEN._temps[jahr]) return Promise.resolve(ZYKLEN._temps[jahr]);
   return SAISON.temps(jahr).then(function(t){ ZYKLEN._temps[jahr]=t; return t; }); };
 // Summen ueber Tage [{ymd,w}]: nur abgeschlossene Tage mit Daten; HGT nur Tage mit Temperatur
-ZYKLEN.summe=function(tage, temps){ var heute=ymdLocal(new Date()), s={zyk:0, glut:0, tage:0, hgt:0, zykT:0, tSum:0, tN:0};
+ZYKLEN.summe=function(tage, temps){ var heute=ymdLocal(new Date()), s={zyk:0, glut:0, tage:0, hgt:0, zykT:0, tSum:0, tN:0, nae:0, von:null, bis:null};
   tage.forEach(function(t){ var w=t.w; if(!w || !(w.n>0) || t.ymd>=heute) return; s.zyk+=w.zyk||0; s.glut+=w.glut||0; s.tage++;
+    if(w.nae){ s.nae++; if(!s.von || t.ymd<s.von) s.von=t.ymd; if(!s.bis || t.ymd>s.bis) s.bis=t.ymd; }
     var T=temps[t.ymd]; if(T!=null){ s.hgt+=hgt(T); s.zykT+=w.zyk||0; s.tSum+=T; s.tN++; } });
   s.jeHgt = s.hgt>=10 ? s.zykT/s.hgt : null; s.tMittel = s.tN ? s.tSum/s.tN : null; return s; };
 ZYKLEN.zeichnen=function(){ var el=document.getElementById("zy-chart"), nt=document.getElementById("zy-note"), mb=document.getElementById("zy-mehr"); if(!el) return;
@@ -3055,8 +3072,12 @@ ZYKLEN.zeichnen=function(){ var el=document.getElementById("zy-chart"), nt=docum
   var leer=function(t){ el.innerHTML='<div class="chart-empty">'+t+'</div>'; };
   var knopf=function(jahr){ if(!mb) return; if(jahr==null || ZYKLEN._laeuft){ mb.style.display="none"; return; }
     mb.style.display=""; mb.textContent="Saison "+SAISON.name(jahr)+" laden"; mb.dataset.j=jahr; };
-  var balken=function(s, label, tip){ return {v:s.tage?s.zyk/s.tage:0, v2:s.tage?s.glut/s.tage:0, color:"var(--amber)", color2:"var(--amber-lt)", label:label, tip:tip,
-    tipExtra:"Ø je Tag: "+fmt(s.tage?s.zyk/s.tage:0,1)+" Heizzyklen · "+fmt(s.tage?s.glut/s.tage:0,1)+" Gluterhaltung<br>Summe: "+s.zyk+" Heizzyklen · "+s.glut+" Gluterhaltung in "+s.tage+" Tag"+(s.tage===1?"":"en")}; };
+  var tagJ=function(ymd){ return (+ymd.slice(8))+"."+(+ymd.slice(5,7))+"."+ymd.slice(0,4); }, hatNae=false;
+  var balken=function(s, label, tip){ if(s.nae) hatNae=true;
+    return {v:s.tage?s.zyk/s.tage:0, v2:s.tage?s.glut/s.tage:0, color:"var(--amber)", color2:"var(--amber-lt)", label:label+(s.nae?"*":""), tip:tip,
+    tipExtra:"Ø je Tag: "+fmt(s.tage?s.zyk/s.tage:0,1)+" Heizzyklen · "+fmt(s.tage?s.glut/s.tage:0,1)+" Gluterhaltung<br>Summe: "+s.zyk+" Heizzyklen · "+s.glut+" Gluterhaltung in "+s.tage+" Tag"+(s.tage===1?"":"en")+
+      (s.nae?"<br>* "+s.nae+" Tag"+(s.nae===1?"":"e")+" aus der Kesseltemperatur gezählt ("+tagJ(s.von)+" bis "+tagJ(s.bis)+"): Gluterhaltung nicht erkennbar":"")}; };
+  var naeText=function(){ return hatNae ? " * = aus den SD-Logs der Steuerung aus der Kesseltemperatur gezählt (kein Abgasfühler vor Mai 2017): nur Heizzyklen, Gluterhaltung nicht erkennbar; die Zählung liegt auf Tagen mit Abgas bei 98 % der heutigen Regel. Programmversionen vor Mai 2017 sind nicht datiert, darum fehlen dort die violetten Marker." : ""; };
   if(m==="tage"){ knopf(null); var D=ZYKLEN._tage30; if(!D){ leer(ZYKLEN._laeuft?"wird geladen…":"–"); return; }
     var sz=0, sg=0, n=0, lin=[], tmp=[], tS=0, tN=0;
     var bars=D.tage.map(function(t, i){ var w=t.w||{}, z=w.zyk||0, g=w.glut||0, T=D.temps[t.ymd], h=T!=null?hgt(T):null;
@@ -3076,7 +3097,7 @@ ZYKLEN.zeichnen=function(){ var el=document.getElementById("zy-chart"), nt=docum
     Object.keys(proM).sort().forEach(function(mo){ var su=ZYKLEN.summe(proM[mo], S.temps); if(!su.tage) return; var mi=+mo.slice(5,7)-1;
       bm.push(HEIZ_VERSIONEN.marke(balken(su, LADEN.KURZ[mi]+" "+mo.slice(2,4), LADEN.MONAT[mi]+" "+mo.slice(0,4)+(mo===heute.slice(0,7)?" (bis gestern)":"")), mo+"-01", ymdLocal(new Date(+mo.slice(0,4), mi+1, 0)))); lm.push(su.jeHgt); tm.push(su.tMittel); });
     if(!bm.length) leer("keine Daten für die Saison "+SAISON.name(jahr)); else barChart(el, bm, {unit:"× je Tag", dec:1, autoW:true, legend:LEG, linie:LIN(lm), linie2:TMP(tm)});
-    if(nt) nt.textContent="Balken: Ø je Tag (nur abgeschlossene Tage mit Daten), Summen im Tooltip. Linie: Heizzyklen je Heizgradtag (ab 10 Heizgradtagen im Monat). Rot gestrichelt: Ø Aussentemperatur der gezählten Tage (Open-Meteo, Tagesmittel). Violett: Programmversion der Steuerung (Tooltip).";
+    if(nt) nt.textContent="Balken: Ø je Tag (nur abgeschlossene Tage mit Daten), Summen im Tooltip. Linie: Heizzyklen je Heizgradtag (ab 10 Heizgradtagen im Monat). Rot gestrichelt: Ø Aussentemperatur der gezählten Tage (Open-Meteo, Tagesmittel). Violett: Programmversion der Steuerung (Tooltip)."+naeText();
     return; }
   // Saisons: die laufende und alle schon ganz geladenen
   var jahre=Object.keys(ZYKLEN._d).map(Number).sort(function(a,b){ return a-b; }), bs=[], ls=[], ts=[];
@@ -3084,25 +3105,25 @@ ZYKLEN.zeichnen=function(){ var el=document.getElementById("zy-chart"), nt=docum
     bs.push(HEIZ_VERSIONEN.marke(balken(su, SAISON.name(y), "Saison "+SAISON.name(y)+(y===cur?" (bis gestern)":"")), y+"-06-01", (y+1)+"-05-31")); ls.push(su.jeHgt); ts.push(su.tMittel); });
   if(!bs.length) leer(ZYKLEN._laeuft?"wird geladen…":"noch keine Saison geladen"); else barChart(el, bs, {unit:"× je Tag", dec:1, autoW:true, legend:LEG, linie:LIN(ls), linie2:TMP(ts)});
   var lo=cur-1; while(ZYKLEN._d[lo]) lo--; knopf(lo>=SAISON.AB ? lo : null);
-  if(nt) nt.textContent="Saison = 1. September bis 31. Mai. Balken: Ø je Tag, Linie: Heizzyklen je Heizgradtag, rot gestrichelt: Ø Aussentemperatur, violett: Programmversionen der Steuerung (Sommer zählt zur folgenden Saison, Details im Tooltip). Frühere Saisons lädt der Knopf einmal von ThingSpeak (grosser Download, besser im WLAN); danach stehen sie auch in der Saison-Bilanz.";
+  if(nt) nt.textContent="Saison = 1. September bis 31. Mai. Balken: Ø je Tag, Linie: Heizzyklen je Heizgradtag, rot gestrichelt: Ø Aussentemperatur, violett: Programmversionen der Steuerung (Sommer zählt zur folgenden Saison, Details im Tooltip). Frühere Saisons lädt der Knopf einmal von ThingSpeak (grosser Download, besser im WLAN); danach stehen sie auch in der Saison-Bilanz."+naeText();
 };
 // eine Saison holen und zeichnen; fruehere werden in hz_bilanz2 gemerkt (auch fuer die Saison-Bilanz)
 ZYKLEN.holen=function(jahr){ var msg=document.getElementById("zy-msg"); ZYKLEN._laeuft=true; ZYKLEN.zeichnen();
   return ZYKLEN.saison(jahr, function(ymd){ if(msg){ msg.textContent="lädt "+LADEN.KURZ[+ymd.slice(5,7)-1]+" "+ymd.slice(0,4)+" …"; msg.style.color=""; } })
-    .then(function(){ if(jahr<SAISON.aktuell()){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0){ a.push(jahr); lsSet("hz_bilanz2", JSON.stringify(a)); } } if(msg) msg.textContent=""; })
+    .then(function(){ if(jahr<SAISON.aktuell() && HZ_SD.jahre.indexOf(jahr)<0){ var a=SAISON.geladen(); if(a.indexOf(jahr)<0){ a.push(jahr); lsSet("hz_bilanz2", JSON.stringify(a)); } } if(msg) msg.textContent=""; })
     .catch(function(e){ console.error(e); if(msg){ msg.textContent="Nicht vollständig geladen – nochmals versuchen (fertige Monate sind gemerkt)."; msg.style.color="var(--red)"; } })
     .then(function(){ ZYKLEN._laeuft=false; ZYKLEN.zeichnen(); }); };
 // was die gewaehlte Ansicht braucht, ohne Knopf holen: laufende Saison und Saisons, die schon (fast) ganz im Browser sind
 ZYKLEN.sichern=function(){ if(ZYKLEN._laeuft) return; var m=ZYKLEN.modus(), cur=SAISON.aktuell(), liste=[];
   if(m==="monate"){ var j=ZYKLEN.jahr||cur; if(!ZYKLEN._d[j] && (j===cur || ZYKLEN.fehlend(j)<=ZYKLEN.AUTO)) liste.push(j); }
-  if(m==="saisons"){ [cur].concat(SAISON.geladen()).forEach(function(j){ if(!ZYKLEN._d[j] && liste.indexOf(j)<0 && (j===cur || ZYKLEN.fehlend(j)<=ZYKLEN.AUTO)) liste.push(j); }); }
+  if(m==="saisons"){ [cur].concat(HZ_SD.jahre, SAISON.geladen()).forEach(function(j){ if(!ZYKLEN._d[j] && liste.indexOf(j)<0 && (j===cur || ZYKLEN.fehlend(j)<=ZYKLEN.AUTO)) liste.push(j); }); }
   if(!liste.length) return;
   liste.reduce(function(p,j){ return p.then(function(){ return ZYKLEN.holen(j); }); }, Promise.resolve()); };
 ZYKLEN.panel={
   reset:function(){ ZYKLEN._t=0; ZYKLEN._d={}; ZYKLEN._tage30=null; delete ZYKLEN._temps[SAISON.aktuell()]; },   // laufende Saison: Temperaturen neu
   html:function(){ return ""; },
   htmlTab:function(){ var m=ZYKLEN.modus(), cur=SAISON.aktuell(), opts="";
-    for(var y=cur; y>=SAISON.AB; y--) opts+='<option value="'+y+'"'+((ZYKLEN.jahr||cur)===y?' selected':'')+'>Saison '+SAISON.name(y)+'</option>';
+    for(var y=cur; y>=ZYKLEN.AB; y--) opts+='<option value="'+y+'"'+((ZYKLEN.jahr||cur)===y?' selected':'')+'>Saison '+SAISON.name(y)+'</option>';
     return '<div class="panel"><h2>Heizzyklen &amp; Gluterhaltung <span class="head-ctl ld-ctl"><select id="zy-jahr" class="ld-sel"'+(m==="monate"?'':' style="display:none"')+'>'+opts+'</select>'+
       '<span class="seg" id="zy-seg">'+Object.keys(ZYKLEN.MODI).map(function(k){ return '<button data-t="'+k+'"'+(k===m?' class="active"':'')+'>'+ZYKLEN.MODI[k]+'</button>'; }).join("")+'</span></span></h2>'+
       '<div id="zy-chart"><div class="chart-empty">wird geladen…</div></div><div class="note" id="zy-note"></div>'+
