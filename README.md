@@ -592,26 +592,30 @@ gespeichert und sind auf anderen Geräten nicht sichtbar.
 
 </details>
 
-## Heizzyklen 2014/15 bis 2016/17 (aus den SD-Logs)
+## Heizzyklen 2014/15 bis 2017/18 (SD-Logs und neu gerechnete Tageswerte)
 
-Das Diagramm «Heizzyklen & Gluterhaltung» (Ansicht Monate/Saisons) reicht bis zur Saison 2014/15 zurück. ThingSpeak hatte damals
-aber weder den Abgasfühler (erst seit 3.5.2017) noch lückenlose Daten, darum stammen diese drei Saisons aus den alten SD-Karten-Logs
-der Steuerung (`HZ\<Jahr>\<Monat>\<Tag>.TXT`, 5-s-Takt, Zeile `H:M:S;t1;Wert;t2;Wert;…`, t1 = Kessel oben).
+Das Diagramm «Heizzyklen & Gluterhaltung» (Ansicht Monate/Saisons) reicht bis zur Saison 2014/15 zurück. Für die ersten vier Saisons
+stehen die Tageswerte fest im Dashboard (Konstante `HZ_SD` in `dashboard/index.html`), es wird nichts von ThingSpeak geladen.
 
-- **Daten**: je Tag ein Wert in der Konstante `HZ_SD` in `dashboard/index.html` (25.12.2014 bis 16.5.2017, `null` = kein brauchbarer
-  Tag). Ab 17.5.2017 kommen die Tage wie bisher von ThingSpeak (Abgasregel, Gluterhaltung).
-- **Zählweise**: Hochpunkte der Kesseltemperatur mit 4 K Gegenbewegung (gleiche Methode wie in `Heizzyklen-Auswertung-2010-2026.xlsx`,
-  dort Tag für Tag identisch reproduziert). Auf Tagen mit Abgasfühler liegt diese Zählung bei 98 % der heutigen Regel (917 Tage
-  verglichen, 2017 bis 2022). Gluterhaltung ist so nicht erkennbar, darum 0.
-- **Auswahl**: nur Tage der Heizperiode (Einschalten bis Ausschalten) mit mindestens 20 Stunden Messdaten; ausgelassen ist der
-  1.11. bis 1.12.2015 (Uhr der Steuerung falsch, die Dateien enthalten 2 bis 3 verschiedene Tage, das Datum ist nicht zuzuordnen).
-  Damit decken die Saisons 26.12.2014 bis 17.4.2015, 24.9.2015 bis 22.5.2016 und 8.10.2016 bis 15.5.2017 ab; 2014 liegen nur
-  die Tage ab 25.12. vor, für 2018 gibt es keine SD-Daten.
-- **Anzeige**: Balken mit «*» (Tooltip: «n Tage aus der Kesseltemperatur gezählt»), Hinweis unter dem Diagramm. Die Saison-Bilanz
-  (`hz_bilanz2`) enthält diese Saisons nicht, sie bleibt bei ThingSpeak. Programmversionen vor Mai 2017 sind nicht datiert, darum
-  gibt es dort keine violetten Marker.
-- **Neu erzeugen**: die Tabelle wurde einmalig aus den SD-Dateien gerechnet (Skripte nicht im Repo); die SD-Daten selbst liegen
-  nicht im Repo.
+- **25.12.2014 bis 16.5.2017 (SD-Logs)**: ThingSpeak hatte damals weder den Abgasfühler (erst seit 3.5.2017) noch brauchbare Daten. Die
+  Werte stammen aus den SD-Karten-Logs der Steuerung (`HZ\<Jahr>\<Monat>\<Tag>.TXT`, 5-s-Takt, Zeile `H:M:S;t1;Wert;t2;Wert;…`,
+  t1 = Kessel oben). Gezählt sind die Hochpunkte der Kesseltemperatur mit 4 K Gegenbewegung (gleiche Methode wie in
+  `Heizzyklen-Auswertung-2010-2026.xlsx`, dort Tag für Tag identisch reproduziert). Auf Tagen mit Abgasfühler liegt diese Zählung bei
+  98 % der heutigen Regel (917 Tage verglichen, 2017 bis 2022). Gluterhaltung ist so nicht erkennbar, darum 0. Diese Balken haben ein
+  «*», der Tooltip nennt die Anzahl der so gezählten Tage.
+- **17.5.2017 bis 31.5.2018 (ThingSpeak, neu gerechnet)**: die Dashboard-Regel (Abgasfühler, mit Gluterhaltung) auf den ThingSpeak-Daten.
+  Bis Sommer 2018 kam ThingSpeak im 20-s-Takt (rund 4300 Einträge je Tag); mit den 3-Tage-Fenstern des Dashboards (höchstens 8000
+  Einträge je Abfrage) fiel jeder dritte Tag aus und die Randtage waren angeschnitten (Saison 2017/18 zu tief). Darum einmal mit
+  Tagesfenstern gerechnet und fest eingetragen. Gegenprobe: auf den 219 Tagen der Heizperiode Ø 26.8 Heizzyklen je Tag gegen 26.7 in
+  der Excel-Auswertung. Der Abruf von ThingSpeak (`ASCHE.tage`, z. B. für die Saison-Bilanz) nimmt für Zeiten vor Juli 2018 ebenfalls
+  Tagesfenster; bereits im Browser gemerkte Tage bleiben unverändert.
+- **Zählregel**: wie bei den späteren Saisons alle Tage vom 1.9. bis 31.5. mit mindestens 20 Stunden Messdaten, auch ohne Heizung
+  (sie senken den Schnitt, darum liegt er unter dem Schnitt der reinen Heizperiode). Ausgelassen ist der 1.11. bis 1.12.2015 (Uhr der
+  Steuerung falsch, die Dateien enthalten 2 bis 3 verschiedene Tage, das Datum ist nicht zuzuordnen).
+- **Lücken**: 2014 liegen nur die Tage ab 25.12. vor, für 2018 gibt es keine SD-Daten, ThingSpeak hat von Mitte Juni bis August 2018
+  keine Daten. Programmversionen vor Mai 2017 sind nicht datiert, darum gibt es dort keine violetten Marker. Die Saison-Bilanz
+  (`hz_bilanz2`) enthält die Saisons 2014/15 bis 2016/17 nicht.
+- **Neu erzeugen**: die Tabelle wurde einmalig gerechnet (Skripte nicht im Repo); die SD-Dateien selbst liegen nicht im Repo.
 
 ## Kessel-Reinigung
 
