@@ -175,6 +175,8 @@
   .ub-geraete{display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:6px;} .ub-geraete span{white-space:nowrap;}
   .ub-sonne{font-size:1rem; white-space:nowrap;}
   .ub-dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:3px; vertical-align:middle;}
+  .ub-vfuss{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:2px;} .ub-vseg button{padding:2px 8px;}
+  .ub-verlauf{display:block; width:100%; height:auto; margin-top:8px; touch-action:pan-y; cursor:crosshair;}
   .ub-fluss{display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--bg); margin-top:10px; gap:2px;} .ub-fluss span{display:block; height:100%;}
   .ld-sel{padding:4px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:13px;}   /* wie die Jahr-Auswahl der PV-Energie */
   .seg button{cursor:pointer; border:0; background:transparent; color:var(--muted); font-family:inherit; font-size:.76rem; font-weight:600; padding:4px 10px; border-radius:6px;}
@@ -2015,7 +2017,7 @@ if(k.warnAbove!=null) el.style.color = (v!==null && v>k.warnAbove) ? "var(--red)
 var LADEN={ WB:172228, PV:172430, BO:502977, _t:0, _r:null, _laeuft:false, AB:"2024-01" };
 LADEN.folgetag=function(ymd){ var d=new Date(ymd+"T12:00:00"); d.setDate(d.getDate()+1); return ymdLocal(d); };
 // Werte eines Tages aus den Feeds von Wallbox, PV und Boiler
-LADEN.tagWerte=function(wb, pv, bo){
+LADEN.tagWerte=function(wb, pv, bo, punkte){   // punkte (optional): je Messung {t, pvc} = PV-Anteil der Ladeleistung in kW (Verlauf in der Uebersicht)
   var ip=0, ib=0, lastPv=null, lastBo=null, prev=null, e=0, epv=0, seg=[], cur=null, gesehen=0;
   wb.forEach(function(x){ var t=Date.parse(x.created_at);
     // Eintraege ohne Status (etwa stuendlich, leer) ueberspringen: sie zaehlten sonst als "ausgesteckt" und zerteilten jede Ladesitzung
@@ -2030,7 +2032,7 @@ LADEN.tagWerte=function(wb, pv, bo){
     c=Math.max(0, c/1e6);                                                                     // kW (field4 in mW)
     var f3=num(x.field3), pvW=(lastPv && t-lastPv.t<15*60000) ? lastPv.v : null, boW=(lastBo && t-lastBo.t<15*60000) ? Math.max(0,lastBo.v) : 0;
     var ueb=pvW!==null ? (f3!==null ? Math.min(f3, pvW-boW) : pvW-boW) : (f3!==null ? f3 : 0);   // W
-    var p={t:t, c:c, pvc:Math.min(c, Math.max(0, ueb/1000))};
+    var p={t:t, c:c, pvc:Math.min(c, Math.max(0, ueb/1000))}; if(punkte) punkte.push({t:t, pvc:p.pvc});
     if(prev){ var dt=(t-prev.t)/36e5; if(dt>0 && dt<2){ var de=(prev.c+p.c)/2*dt, dp=(prev.pvc+p.pvc)/2*dt; e+=de; epv+=dp; if(cur){ cur.kwh+=de; cur.pv+=dp; } } }
     prev=p; if(!angeschlossen) cur=null; });
   if(cur) cur.z=true;
@@ -3515,13 +3517,13 @@ BOILERPV.ab=function(){ if(BOILERPV._ab) return BOILERPV._ab;
     .catch(function(){ BOILERPV._ab=null; return "2020-01-01"; });
   return BOILERPV._ab; };
 // Werte eines Tages aus den Feeds von Boiler, PV und Wallbox: {kwh, pv, min (Minuten mit Laden), n}
-BOILERPV.tagWerte=function(bo, pv, wb){ var ip=0, iw=0, lastPv=null, lastWb=null, prev=null, e=0, epv=0, lm=0;
+BOILERPV.tagWerte=function(bo, pv, wb, punkte){ var ip=0, iw=0, lastPv=null, lastWb=null, prev=null, e=0, epv=0, lm=0;
   bo.forEach(function(x){ var t=Date.parse(x.created_at), c=num(x.field3); if(c===null) return; c=Math.max(0,c)/1000;   // kW
     while(ip<pv.length && Date.parse(pv[ip].created_at)<=t){ var v=num(pv[ip].field1); if(v!==null) lastPv={t:Date.parse(pv[ip].created_at), v:v}; ip++; }
     while(iw<wb.length && Date.parse(wb[iw].created_at)<=t){ var f3=num(wb[iw].field3); if(f3!==null) lastWb={t:Date.parse(wb[iw].created_at), v:f3}; iw++; }
     var pvW=(lastPv && t-lastPv.t<15*60000) ? lastPv.v : 0, res=0;
     if(lastWb && t-lastWb.t<15*60000) res=Math.max(0, pvW-c*1000-lastWb.v);                     // Reserve (Poti) aus dem Wallbox-Ueberschuss
-    var p={t:t, c:c, pvc:Math.min(c, Math.max(0, pvW-res)/1000)};
+    var p={t:t, c:c, pvc:Math.min(c, Math.max(0, pvW-res)/1000)}; if(punkte) punkte.push({t:t, pvc:p.pvc});   // optional: Verlauf (Uebersicht)
     if(prev){ var dt=(t-prev.t)/36e5; if(dt>0 && dt<2){ e+=(prev.c+p.c)/2*dt; epv+=(prev.pvc+p.pvc)/2*dt; if(prev.c>0.05) lm+=dt*60; } }
     prev=p; });
   var r3=function(v){ return Math.round(v*1000)/1000; };
@@ -4375,19 +4377,81 @@ UEBERSICHT.setze=function(key, farbe, html, ts, alt){ var el=document.getElement
   el.style.borderLeftColor = veraltet ? "var(--muted)" : (farbe||"var(--line)");
   i.innerHTML=html+(veraltet ? '<div class="ub-z" style="color:var(--amber)">keine aktuellen Daten</div>' : "");
   if(t){ if(ts) standZeit(t, ts); else { t.removeAttribute("data-ts"); t.textContent=""; } t.style.display=ts?"":"none"; } };   // ohne Zeit keine leere Marke
-// Wohin geht der Solarstrom heute (wie FLUSS im Tab PV): PV-Teil von Boiler und Auto aus den Minutenwerten des Tages
-FLUSS.heuteTeile=function(){ var heute=ymdLocal(new Date()), letzt=function(t){ return t.length ? t[t.length-1].w : null; };
-  return Promise.all([BOILERPV.tageHolen(heute, heute), LADEN.tage(heute, heute)]).then(function(r){ var b=letzt(r[0]), l=letzt(r[1]);
-    return {ymd:heute, boPv:b?b.pv||0:0, bo:b?b.kwh||0:0, auPv:l?l.pv||0:0, au:l?l.kwh||0:0}; }); };
-// PV-Kachel: Leistung, Energie heute und darunter der Energiefluss als schmaler Balken (Boiler, Auto, Haus & Netz)
+// Wohin geht der Solarstrom heute (wie FLUSS im Tab PV): PV-Teil von Boiler und Auto aus den Minutenwerten des Tages, dazu der
+// Verlauf ueber den Tag (aufaddiert, kWh): Auto, Boiler, Grundlast des Hauses, Rest = Netz & sonstiges Haus.
+// Die drei Kanaele (PV, Boiler, Wallbox) werden einmal geholt; Boiler und Auto rechnen BOILERPV.tagWerte und LADEN.tagWerte wie ueberall
+// (Summen also gleich wie im Tab PV). Grundlast = PLANNER.baseByMonth (Annahme, kW): zaehlt je Minute hoechstens so viel, wie PV nach
+// Boiler und Auto uebrig bleibt. Rest = PV (Leistung aufaddiert) - Auto - Boiler - Grundlast: ins Netz oder von weiteren Geraeten im Haus.
+FLUSS.SCHRITT_MIN=5;   // Rasterweite des Verlaufs
+FLUSS.heuteVerlauf=function(){ var heute=ymdLocal(new Date()), von=new Date(heute+"T00:00:00").getTime(), bis=Date.now();
+  var zeit=function(r){ return ((r&&r.feeds)||[]).slice().sort(function(a,b){ return Date.parse(a.created_at)-Date.parse(b.created_at); }); };
+  return Promise.all([holeBereich(LADEN.PV, von, bis, true), holeBereich(LADEN.BO, von, bis, false), holeBereich(LADEN.WB, von, bis, false)]).then(function(r){
+    var P=zeit(r[0]), B=zeit(r[1]), W=zeit(r[2]), pb=[], pa=[];
+    var b=BOILERPV.tagWerte(B, P, W, pb), l=LADEN.tagWerte(W, P, B, pa);
+    var pp=[]; P.forEach(function(x){ var v=num(x.field1); if(v!==null) pp.push({t:Date.parse(x.created_at), pvc:Math.max(0,v)/1000}); });
+    // aufaddierte Energie einer Messreihe (Trapez, Luecken ab 2 h zaehlen nicht - wie tagWerte) als Funktion der Zeit; dazu Leistung zur Zeit t
+    var reihe=function(pts){ var cum=[0]; for(var i=1;i<pts.length;i++){ var dt=(pts[i].t-pts[i-1].t)/36e5; cum.push(cum[i-1]+((dt>0&&dt<2)?(pts[i].pvc+pts[i-1].pvc)/2*dt:0)); }
+      var j=0; return { bei:function(t){ while(j+1<pts.length && pts[j+1].t<=t) j++; if(!pts.length || t<pts[0].t) return {e:0, kw:0};
+        var q=pts[j], n=pts[j+1]; if(!n){ return {e:cum[j], kw:(t-q.t<15*60000)?q.pvc:0}; }
+        var dt=(n.t-q.t)/36e5; if(!(dt>0 && dt<2)) return {e:cum[j], kw:0};
+        var w=(t-q.t)/(n.t-q.t), kw=q.pvc+(n.pvc-q.pvc)*w; return {e:cum[j]+(q.pvc+kw)/2*(t-q.t)/36e5, kw:kw}; } }; };
+    var RP=reihe(pp), RB=reihe(pb), RA=reihe(pa), basis=(PLANNER.baseByMonth[new Date().getMonth()]||0.5);
+    var serie=[], g=0, schritt=FLUSS.SCHRITT_MIN*60000, lastT=von;
+    for(var t=von; t<=bis+1; t+=Math.min(schritt, Math.max(1, bis-t)||schritt)){
+      var pv=RP.bei(t), bo=RB.bei(t), au=RA.bei(t), h=(t-lastT)/36e5;
+      g+=Math.min(basis, Math.max(0, pv.kw-bo.kw-au.kw))*h; lastT=t;
+      var e=pv.e, a=Math.min(au.e, e), bb=Math.min(bo.e, Math.max(0, e-a)), gg=Math.min(g, Math.max(0, e-a-bb));
+      var pt={t:t, au:a, bo:bb, g:gg, rest:Math.max(0, e-a-bb-gg), pv:e}, vor=serie[serie.length-1];
+      // Leistung (kW) = Mittel ueber den Rasterschritt; die vier Teile ergeben zusammen die PV-Leistung
+      ["au","bo","g","rest","pv"].forEach(function(k){ var hh=vor ? (t-vor.t)/36e5 : 0; pt[k+"_kw"]=(vor && hh>0) ? Math.max(0, (pt[k]-vor[k])/hh) : 0; });
+      serie.push(pt);
+      if(t>=bis) break; }
+    var letzt=serie[serie.length-1]||{g:0};
+    return {ymd:heute, boPv:b.pv||0, bo:b.kwh||0, auPv:l.pv||0, au:l.kwh||0, g:letzt.g, basis:basis, serie:serie}; }); };
+// Verlauf als gestapelte Flaechen (SVG): unten Auto, Boiler, Grundlast, oben Netz & sonstiges Haus; Oberkante = PV aufaddiert
+FLUSS.FARBEN={au:"var(--green)", bo:"var(--blue)", g:"var(--amber)", rest:"var(--muted)"};
+// kw=true: momentane Leistung (kW, gestapelt), sonst aufaddierte Energie (kWh)
+FLUSS.verlaufSvg=function(serie, kw){ var s=serie.filter(function(p){ return p.pv>0.005; }); if(s.length<2) return ""; var sfx=kw ? "_kw" : "", einheit=kw ? "kW" : "kWh";
+  var t0=s[0].t-FLUSS.SCHRITT_MIN*60000, t1=serie[serie.length-1].t; s=serie.filter(function(p){ return p.t>=t0; });
+  var W=600, H=170, L=6, R=594, O=14, U=146, ymax=niceMax(Math.max.apply(null, s.map(function(p){ return p["pv"+sfx]; }))||1);
+  var X=function(t){ return L+(R-L)*(t-t0)/Math.max(1, t1-t0); }, Y=function(v){ return U-(U-O)*v/ymax; };
+  var teile=["au","bo","g","rest"], unten=s.map(function(){ return 0; }), flaechen="";
+  teile.forEach(function(k){ var oben=s.map(function(p,i){ return unten[i]+p[k+sfx]; });
+    var d="M"+s.map(function(p,i){ return X(p.t).toFixed(1)+" "+Y(oben[i]).toFixed(1); }).join(" L")+" L"+s.slice().reverse().map(function(p,i){ var j=s.length-1-i; return X(p.t).toFixed(1)+" "+Y(unten[j]).toFixed(1); }).join(" L")+" Z";
+    flaechen+='<path d="'+d+'" fill="'+FLUSS.FARBEN[k]+'" opacity="0.85"/>'; unten=oben; });
+  var hm=function(t){ var d=new Date(t); return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); };
+  var achse='<line x1="'+L+'" x2="'+R+'" y1="'+U+'" y2="'+U+'" stroke="var(--line)"/><line x1="'+L+'" x2="'+R+'" y1="'+Y(ymax)+'" y2="'+Y(ymax)+'" stroke="var(--line)" stroke-dasharray="3 4"/>'+
+    '<text x="'+(L+2)+'" y="'+(Y(ymax)-3)+'" font-size="12" fill="var(--muted)">'+fmt(ymax, ymax<10?1:0)+' '+einheit+'</text>'+
+    '<text x="'+L+'" y="'+(H-6)+'" font-size="13" fill="var(--muted)">'+hm(t0)+'</text><text x="'+((L+R)/2)+'" y="'+(H-6)+'" font-size="13" text-anchor="middle" fill="var(--muted)">'+hm((t0+t1)/2)+'</text>'+
+    '<text x="'+R+'" y="'+(H-6)+'" font-size="13" text-anchor="end" fill="var(--muted)">'+hm(t1)+'</text>';
+  return '<svg class="ub-verlauf" viewBox="0 0 '+W+' '+H+'" data-t0="'+t0+'" data-t1="'+t1+'">'+flaechen+achse+'<line class="ub-vl" x1="0" x2="0" y1="'+O+'" y2="'+U+'" stroke="var(--ink)" stroke-width="1.5" style="display:none"/></svg>'; };
+// Verlauf in der PV-Kachel: momentane Leistung (kW, Standard) oder aufaddiert (kWh), im Browser gemerkt
+UEBERSICHT.pvKw=function(){ return lsGet("ub_pv_verlauf")!=="kwh"; };
+// PV-Kachel: Leistung, Energie heute, darunter der Energiefluss als schmaler Balken (Auto, Boiler, Grundlast, Netz & sonstiges Haus)
+// und der Verlauf ueber den Tag (aufaddiert). Antippen der Grafik zeigt die Werte zu dieser Uhrzeit (die Kachel oeffnet dann nicht den Tab).
 UEBERSICHT.pvZeichnen=function(){ var U=UEBERSICHT, d=U._pv; if(!d) return;
   var fl=U._fl && U._fl.ymd===ymdLocal(new Date()) ? U._fl : null, e=d.e, h="";
-  if(fl && e!==null && e>=0.05){ var bo=Math.min(fl.boPv, e), au=Math.min(fl.auPv, Math.max(0, e-bo)), rest=Math.max(0, e-bo-au), teil=function(v){ return (v/e*100).toFixed(1)+"%"; }, kw=function(v){ return fmt(v, v<10?1:0); };
-    h='<div class="ub-fluss" title="Wohin geht der Solarstrom heute? PV-Teil von Boiler und Auto wie im Tab PV">'+
-      (bo>0?'<span style="width:'+teil(bo)+';background:var(--blue)"></span>':'')+(au>0?'<span style="width:'+teil(au)+';background:var(--green)"></span>':'')+(rest>0?'<span style="width:'+teil(rest)+';background:var(--muted)"></span>':'')+'</div>'+
-      '<div class="ub-z">💧 <b>'+kw(bo)+'</b> · 🚗 <b>'+kw(au)+'</b> · 🏠 Haus & Netz <b>'+kw(rest)+'</b> kWh</div>'; }
+  if(fl && e!==null && e>=0.05){ var au=Math.min(fl.auPv, e), bo=Math.min(fl.boPv, Math.max(0, e-au)), g=Math.min(fl.g||0, Math.max(0, e-au-bo)), rest=Math.max(0, e-au-bo-g),
+      teil=function(v){ return (v/e*100).toFixed(1)+"%"; }, kw=function(v){ return fmt(v, v<10?1:0); }, F=FLUSS.FARBEN;
+    h='<div class="ub-fluss" title="Wohin geht der Solarstrom heute? PV-Teil von Auto und Boiler wie im Tab PV, Grundlast geschätzt">'+
+      [[au,F.au],[bo,F.bo],[g,F.g],[rest,F.rest]].map(function(x){ return x[0]>0 ? '<span style="width:'+teil(x[0])+';background:'+x[1]+'"></span>' : ''; }).join("")+'</div>'+
+      '<div class="ub-z">'+[["🚗",au,F.au],["💧",bo,F.bo],["🏠 Grundlast",g,F.g],["⚡ Netz & Haus",rest,F.rest]].map(function(x){ return '<span style="white-space:nowrap"><span class="ub-dot" style="background:'+x[2]+'"></span>'+x[0]+' <b>'+kw(x[1])+'</b></span>'; }).join(" · ")+' kWh</div>'+
+      (fl.serie ? FLUSS.verlaufSvg(fl.serie, U.pvKw()) +
+        '<div class="ub-vfuss"><span class="ub-z ub-vwert">&nbsp;</span><span class="seg ub-vseg"><button data-m="kw"'+(U.pvKw()?' class="active"':'')+'>kW</button><button data-m="kwh"'+(U.pvKw()?'':' class="active"')+'>kWh</button></span></div>' : ""); }
   U.setze("pv", d.kw===null?"":d.kw>=1?"var(--green)":d.kw>0.05?"var(--amber)":"var(--muted)",
-    '<div class="ub-gross">'+fmt(d.kw,1)+' <small>kW jetzt</small></div><div class="ub-z">heute <b>'+fmt(e,1)+' kWh</b></div>'+h, d.ts, 45); };
+    '<div class="ub-gross">'+fmt(d.kw,1)+' <small>kW jetzt</small></div><div class="ub-z">heute <b>'+fmt(e,1)+' kWh</b></div>'+h, d.ts, 45);
+  // Werte zur Uhrzeit beim Antippen/Ueberfahren der Grafik
+  var svg=document.querySelector("#ub-pv .ub-verlauf"), wert=document.querySelector("#ub-pv .ub-vwert"); if(!svg || !fl || !fl.serie) return;
+  var t0=+svg.getAttribute("data-t0"), t1=+svg.getAttribute("data-t1"), vl=svg.querySelector(".ub-vl");
+  var zeig=function(ev){ var r=svg.getBoundingClientRect(), x=(ev.clientX-r.left)/r.width, t=t0+(t1-t0)*Math.max(0,Math.min(1,x)), best=null;
+    fl.serie.forEach(function(p){ if(!best || Math.abs(p.t-t)<Math.abs(best.t-t)) best=p; }); if(!best) return;
+    var px=6+588*(best.t-t0)/Math.max(1,t1-t0); vl.setAttribute("x1",px); vl.setAttribute("x2",px); vl.style.display="";
+    var dd=new Date(best.t), kwM=U.pvKw(), sx=kwM?"_kw":"", k=function(v){ return fmt(v,1); };
+    wert.innerHTML=("0"+dd.getHours()).slice(-2)+":"+("0"+dd.getMinutes()).slice(-2)+' · 🚗 <b>'+k(best["au"+sx])+'</b> · 💧 <b>'+k(best["bo"+sx])+'</b> · 🏠 <b>'+k(best["g"+sx])+'</b> · ⚡ <b>'+k(best["rest"+sx])+'</b> '+(kwM?"kW":"kWh"); };
+  svg.addEventListener("pointermove", zeig); svg.addEventListener("pointerdown", zeig);
+  svg.addEventListener("click", function(ev){ ev.stopPropagation(); zeig(ev); });
+  var seg=document.querySelector("#ub-pv .ub-vseg"); if(seg) seg.addEventListener("click", function(ev){ ev.stopPropagation(); var b=ev.target.closest("button"); if(!b) return;
+    lsSet("ub_pv_verlauf", b.getAttribute("data-m")); U.pvZeichnen(); }); };
 // Nutzung (Solarprognose): die wichtigsten Angaben der Tageskarten - heute (solange das Solarfenster noch kommt) und morgen,
 // am Abend morgen und uebermorgen. Gleiche Rechnung wie im Tab Nutzung (PLANNER.load fuellt PLANNER._karten).
 UEBERSICHT.planerZeichnen=function(){ var K=PLANNER._karten; if(!K || !K.length) return;
@@ -4415,7 +4479,7 @@ UEBERSICHT.load=function(){ var U=UEBERSICHT, L=U.letzter, tok=ladeToken(), echt
     PLANNER.load().then(function(){ if(!echt()) return; if(PLANNER._karten) U.planerZeichnen(); else { U._pt=0; U.setze("planer", "var(--muted)", '<div class="ub-z">Prognose zurzeit nicht verfügbar</div>', null); } }).catch(function(){ U._pt=0; }); }
   // Energiefluss heute (Minutenwerte von Boiler, PV, Wallbox - nur alle 10 Minuten)
   if(Date.now()-U._ft>=600000){ U._ft=Date.now();
-    FLUSS.heuteTeile().then(function(fl){ U._fl=fl; if(echt()) U.pvZeichnen(); }).catch(function(){ U._ft=0; }); }
+    FLUSS.heuteVerlauf().then(function(fl){ U._fl=fl; if(echt()) U.pvZeichnen(); }).catch(function(e){ console.error(e); U._ft=0; }); }
   // Auto & Wallbox
   Promise.all([j(api(172228,"/feeds.json?results=5")).catch(function(){ return null; }), j(api(3514838,"/feeds.json?results=5")).catch(function(){ return null; })]).then(function(r){ if(!echt()) return;
     var w=feeds(r[0]), a=feeds(r[1]), st=Math.round(L(w,"field8")||0), c=L(w,"field4"), soc=L(a,"field1"), km=L(a,"field2");
