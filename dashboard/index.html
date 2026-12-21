@@ -94,7 +94,9 @@
   .doku-body summary{cursor:pointer; font-weight:600; padding:2px 0;}
   .doku-body .doku-msg{color:var(--muted); padding:30px 0; text-align:center;}
   .btn{cursor:pointer; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:8px; padding:7px 12px; font-size:.85rem; font-weight:600;}
-  .btn:hover{border-color:var(--green);}
+  @media (hover:hover){ .btn:hover:not(:disabled){border-color:var(--green);} }   /* nur mit Maus: auf dem Handy bliebe der Rahmen nach dem Antippen haengen */
+  .btn.gewaehlt{border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green);}   /* angewaehlter Wert */
+  .btn:disabled{opacity:.45; cursor:default;}
   #info-msg{font-size:.82rem; color:var(--muted);}
   #info-msg.lang{flex-basis:100%; line-height:1.4;} #info-msg a{color:var(--blue); font-weight:600;}
   /* Pi-Webseite (HausBroker) im Fenster: der Rahmen fuellt das breite Fenster */
@@ -2239,7 +2241,15 @@ RESERVE.zeichnen=function(){ var g=function(id){ return document.getElementById(
   // Regler nur nachfuehren, solange niemand daran ist
   var a=document.activeElement, r=g("rs-regler"), z=g("rs-zahl");
   if(a!==r && a!==z && !RESERVE._ediert){ var kw=(soll==="poti" ? (ist && typeof ist.w==="number" ? ist.w : 0) : soll)/1000;
-    kw=Math.max(-RESERVE.MAX_KW, Math.min(RESERVE.MAX_KW, kw)); r.value=z.value=kw.toFixed(1); } };
+    kw=Math.max(-RESERVE.MAX_KW, Math.min(RESERVE.MAX_KW, kw)); r.value=z.value=kw.toFixed(1); }
+  RESERVE.knoepfe(); };
+// Gruener Rahmen nur beim angewaehlten Wert: fester Wert bzw. "Zurueck auf Poti", wenn er gerade gilt. "Setzen" nur aktiv (und gruen),
+// solange am Schieber oder an der Zahl etwas verstellt ist; dann ist kein fester Wert angewaehlt.
+RESERVE.knoepfe=function(){ var d=RESERVE._d, soll=d ? d.soll : null, ed=!!RESERVE._ediert;
+  document.querySelectorAll("button[data-rs]").forEach(function(b){ b.classList.toggle("gewaehlt", !ed && soll!=="poti" && soll!==null && Math.round(Number(b.dataset.rs)*1000)===soll); });
+  var p=document.getElementById("rs-poti"), st=document.getElementById("rs-setzen");
+  if(p) p.classList.toggle("gewaehlt", !ed && soll==="poti");
+  if(st){ st.disabled=!ed; st.classList.toggle("gewaehlt", ed); } };
 RESERVE.laden=function(){ return j(RESERVE.URL).then(function(d){ RESERVE._d=d; RESERVE.zeichnen(); }).catch(function(e){ console.error(e);
   var el=document.getElementById("rs-ist"); if(el) el.textContent="Stand konnte nicht geladen werden."; }); };
 // Wunsch an den Worker (Token je Geraet einmal abfragen und merken, gleich wie bei Asche/Schnitzel)
@@ -2258,7 +2268,7 @@ RESERVE.panel={
         '<input id="rs-zahl" type="number" min="-'+RESERVE.MAX_KW+'" max="'+RESERVE.MAX_KW+'" step="0.1" value="0" style="width:5.5em" aria-label="Reserve in kW"> <span>kW</span></div>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+
         RESERVE.VORGABEN.map(function(v){ return '<button class="btn" data-rs="'+v+'">'+String(v).replace("-","−")+' kW</button>'; }).join("")+
-        '<span style="flex:1"></span><button class="btn" id="rs-setzen" style="border-color:var(--green)">Setzen</button><button class="btn" id="rs-poti">Zurück auf Poti</button></div>'+
+        '<span style="flex:1"></span><button class="btn" id="rs-setzen" disabled>Setzen</button><button class="btn" id="rs-poti">Zurück auf Poti</button></div>'+
       '<div class="note" id="rs-msg"></div>'+
       '<details class="note as-info"><summary>So funktioniert es</summary>Die Wallbox lädt mit <b>PV − Boiler − Reserve</b>. Die Reserve ist die Leistung, die für das Haus übrig bleiben soll; negativ heisst: bewusst Netzstrom zum Laden zulassen. '+
       'Standardmässig bestimmt sie das <b>Poti an der Wallbox</b>. Hier lässt sie sich zusätzlich digital einstellen (−11 bis +11 kW), auch von unterwegs. '+
@@ -2267,16 +2277,17 @@ RESERVE.panel={
   bind:function(){ var g=function(id){ return document.getElementById(id); }, r=g("rs-regler"), z=g("rs-zahl"), m=g("rs-msg");
     if(!r) return;
     var meld=function(t,c){ m.textContent=t; m.style.color=c||""; };
-    r.addEventListener("input",function(){ RESERVE._ediert=true; z.value=Number(r.value).toFixed(1); });
-    z.addEventListener("input",function(){ RESERVE._ediert=true; r.value=z.value; });
+    r.addEventListener("input",function(){ RESERVE._ediert=true; z.value=Number(r.value).toFixed(1); RESERVE.knoepfe(); });
+    z.addEventListener("input",function(){ RESERVE._ediert=true; r.value=z.value; RESERVE.knoepfe(); });
     var senden=function(soll, was){ meld("sende …"); RESERVE.senden(soll).then(function(d){ RESERVE._d=d; RESERVE._ediert=false; RESERVE.zeichnen(); meld(was+" gesendet (bei der Wallbox in einigen Sekunden)."); })
-      .catch(function(e){ meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); }); };
+      .catch(function(e){ meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); RESERVE.knoepfe(); }); };
     var setze=function(kw){ var n=Number(String(kw).replace(",","."));
       if(String(kw).trim()==="" || !isFinite(n) || Math.abs(n)>RESERVE.MAX_KW){ meld("Bitte einen Wert zwischen −"+RESERVE.MAX_KW+" und "+RESERVE.MAX_KW+" kW eingeben.", "var(--red)"); return; }
       z.value=r.value=n.toFixed(1); senden(Math.round(n*1000), RESERVE.kw(Math.round(n*1000))); };
     g("rs-setzen").addEventListener("click",function(){ setze(z.value); });
-    g("rs-poti").addEventListener("click",function(){ senden("poti","«Zurück auf Poti»"); });
-    document.querySelectorAll("button[data-rs]").forEach(function(b){ b.addEventListener("click",function(){ setze(b.dataset.rs); }); }); },
+    g("rs-poti").addEventListener("click",function(){ RESERVE._ediert=false; RESERVE.knoepfe(); senden("poti","«Zurück auf Poti»"); });
+    document.querySelectorAll("button[data-rs]").forEach(function(b){ b.addEventListener("click",function(){ RESERVE._ediert=false; RESERVE.knoepfe(); setze(b.dataset.rs); }); });
+    RESERVE.knoepfe(); },
   load:function(){ RESERVE.laden(); }
 };
 var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([RESERVE.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
