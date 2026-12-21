@@ -4,6 +4,7 @@
 //   /heizung   Asche-Leerungen, Schnitzel-Bunker/Lager, Kessel-Reinigungen, Asche-Prognose   (heizung.ts, KV)
 //   /pumpwerk  Pumpwerk-Ereignisse der HausBroker-Bridge                                    (pumpwerk.ts, D1)
 //   /geraete   Geraete-Zaehler des Dashboards                                                (geraete.ts, KV)
+//   /wallbox   Reserveleistung der Wallbox per App (Dashboard <-> Bridge <-> MQTT)            (wallbox.ts, D1)
 //   /prognose  PV-Morgenprognose                                                             (prognose.ts, KV)
 //   /import    einmalige Uebernahme der Daten von Val Town                                    (import.ts)
 //   /waechter  Probelauf und Mail-Test des Waechters (nur mit Token)                           (waechter_http.ts)
@@ -15,6 +16,7 @@ import { init, type Env } from "./plattform.ts";
 import heizung from "./heizung.ts";
 import pumpwerk from "./pumpwerk.ts";
 import geraete from "./geraete.ts";
+import wallbox from "./wallbox.ts";
 import prognose from "./prognose.ts";
 import morgens from "./morgens.ts";
 import { importieren } from "./import.ts";
@@ -22,7 +24,7 @@ import { waechterHttp } from "./waechter_http.ts";
 import { waechter } from "./waechter.ts";
 
 const PFADE: Record<string, (req: Request) => Promise<Response>> = {
-  "/heizung": heizung, "/pumpwerk": pumpwerk, "/geraete": geraete, "/prognose": prognose, "/import": importieren,
+  "/heizung": heizung, "/pumpwerk": pumpwerk, "/geraete": geraete, "/wallbox": wallbox, "/prognose": prognose, "/import": importieren,
   "/waechter": waechterHttp,
 };
 

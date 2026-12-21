@@ -105,7 +105,7 @@ flowchart LR
 ```
 
 Das Dashboard liest ThingSpeak und Open-Meteo direkt und ruft nur den Worker auf (`/prognose`, `/heizung`, `/geraete`, `/pumpwerk`).
-Geschrieben wird vom Dashboard nur in `/heizung` (Asche-Leerungen, Bunker, Lager, Reinigungen; mit Token) und `/geraete` (Meldung des Geräts).
+Geschrieben wird vom Dashboard nur in `/heizung` (Asche-Leerungen, Bunker, Lager, Reinigungen; mit Token), `/geraete` (Meldung des Geräts) und `/wallbox` (Reserveleistung, mit Token).
 Der **Wächter** im Worker liest ThingSpeak, Open-Meteo und die Einträge der Heizung und schickt bei Störungen eine E-Mail über Resend.
 Der **Monatsbericht** läuft nicht im Worker, sondern auf dem Pi (die kostenlose Stufe erlaubt dem Worker zu wenig Rechenzeit) und holt
 dieselben Quellen. Was jede Datei **liest** und **schreibt**, steht in der Tabelle weiter unten.
@@ -121,6 +121,7 @@ Worker** (Ordner `cloudflare/`, Name `zuhause`); die Schnittstellen sind dieselb
 | `/heizung` | `heizung.ts` – Asche-Leerungen, Schnitzel-Bunker/Lager, Kessel- und Abgasfühler-Reinigungen, Asche-Prognose | Workers KV |
 | `/pumpwerk` | `pumpwerk.ts` – Pumpwerk-Ereignisse der Bridge | D1 (SQLite) |
 | `/geraete` | `geraete.ts` – Geräte-Zähler | Workers KV |
+| `/wallbox` | `wallbox.ts` – Reserveleistung der Wallbox per App (neu, kein Val-Town-Vorgänger) | D1 (SQLite) |
 | `/prognose` | `prognose.ts` + `morgens.ts` – PV-Morgenprognose (Zeitplan 04–08 UTC stündlich) | Workers KV |
 | `/waechter` | `waechter.ts` – E-Mail bei Störungen (Cron alle 30 min; `POST /waechter` mit Token ist ein Probelauf) | Workers KV |
 | `/import` | – einmalige Übernahme der Daten von Val Town (abgeschlossen) | – |
@@ -716,6 +717,34 @@ Anleitung und schliesst mit ✕, «Schliessen», Esc, Klick daneben oder der Zur
 
 Die Meldung selbst braucht kein Passwort (jeder, der die Adresse kennt, könnte also erfundene Geräte melden – bei
 100 Einträgen ist Schluss). Lesen der Zahlen ist öffentlich, die Einzelheiten nur mit Passwort.
+
+## Reserveleistung der Wallbox per App (Cloudflare)
+
+Die Wallbox lädt mit **PV − Boiler − Reserve**. Die Reserve bestimmt standardmässig das **Poti** an der Wallbox (±11,25 kW).
+Im Wallbox-Tab des Dashboards gibt es die Karte **«🔌 Reserveleistung beim Laden»**: Schieber und Eingabefeld
+(−11 bis +11 kW), Schnellwahl (−3, 0, 1, 2, 3 kW), **«Setzen»** und **«Zurück auf Poti»**. Das geht auch **von unterwegs**
+(Mobilfunk), weil der Wunsch nicht direkt zum Pi geht, sondern über den Worker.
+
+- **Weg:** Dashboard → `POST /wallbox` (Worker) → die HausBroker-Bridge auf dem Pi holt ihn alle ~10 s → MQTT `haus/wallbox/reserve_soll`
+  (retained) → Wallbox (Regelzyklus bis 1 min). Rückwärts meldet die Bridge, womit die Wallbox rechnet
+  (`reserve_leistung_w`, `reserve_quelle`, `reserve_poti_w`); die Karte zeigt das und «von der Wallbox übernommen».
+- **Wer gilt:** Der App-Wert ersetzt das Poti, bis **«Zurück auf Poti»** gedrückt wird (kein Ablauf). Ausserdem gilt wieder das Poti, wenn
+  das Poti an der Wallbox **in weniger als 5 s von über +10 kW auf unter −10 kW** gewischt wird (ein Impuls; ein dauerhaft auf −10 kW
+  stehendes Poti löst nichts aus), und automatisch, wenn der Broker ausfällt. Änderungen auf der Heimseite (Impuls, Regler auf der
+  Pi-Webseite) meldet die Bridge an den Worker zurück, damit das Dashboard nie einen veralteten Wunsch zeigt.
+- **Konflikte:** Jede Änderung zählt `rev` hoch. Die Bridge schreibt nur mit `basisRev`; war inzwischen etwas Neueres in der App, antwortet der
+  Worker 409 und der neuere Wunsch gewinnt.
+- **Worker-API:** `GET /wallbox` (öffentlich) → `{ soll: "poti" | Watt, rev, geaendert, quelle, ist: { w, quelle, poti_w, zeit } | null }`.
+  `POST /wallbox` mit Header `X-Asche-Token` und `{ "soll": "poti" | Watt }` (−11000 … 11000); mit Header `X-Pumpwerk-Token` (nur die Bridge)
+  zusätzlich `basisRev` und `ist`.
+
+| | |
+|---|---|
+| **Ort** | Cloudflare Worker `zuhause`, Pfad `/wallbox` |
+| **Quelltext** | `cloudflare/src/wallbox.ts`; Karte: `RESERVE` in `dashboard/index.html` |
+| **Speicher** | D1-Tabelle `wallbox_reserve` (eine Zeile; wird beim ersten Aufruf angelegt) |
+| **Secrets** | keine neuen: `ASCHE_TOKEN` (Dashboard, gleiches Passwort wie bei Asche/Schnitzel) und `PUMPWERK_TOKEN` (Bridge) |
+| **Gegenstücke** | Wallbox-Firmware (Repo WallboxWeidmuller, «Reserveleistung per App») und HausBroker (Bridge `WALLBOX_URL`, ACL, Web-Seite) |
 
 ## Wächter (Cloudflare)
 

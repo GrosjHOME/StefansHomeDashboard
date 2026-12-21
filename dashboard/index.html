@@ -2212,7 +2212,74 @@ function wbPhasen(x){ var f6=num(x.field6), f7=num(x.field7), st=num(x.field8), 
 // Text und Farbe zur Phasenzahl - eine Stelle fuer Kachel, Tooltip, Linie und Legende (ph = 1, 3 oder null)
 var WB_PHASE={ text:function(ph){ return ph ? ph+"\u2011phasig" : "lädt nicht"; },   // geschuetzter Bindestrich: nicht umbrechen
   farbe:function(ph){ return ph===3 ? "var(--blue)" : ph===1 ? "var(--amber)" : "var(--muted)"; } };
-var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:LADEN.panel, hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
+/* ================= Reserveleistung der Wallbox per App =================
+   Die Wallbox laedt mit PV - Boiler - Reserve. Die Reserve kommt vom Poti an der Wallbox (Standard) oder von hier (App, +-11 kW).
+   Der Wunsch geht an den Cloudflare Worker (/wallbox, wallbox.ts, Token wie bei Asche/Schnitzel); die HausBroker-Bridge auf dem Pi holt ihn
+   alle ~10 s und setzt das MQTT-Topic haus/wallbox/reserve_soll, das die Wallbox liest. So geht es auch von unterwegs.
+   Der App-Wert gilt, bis "Zurueck auf Poti" gedrueckt wird - oder bis das Poti an der Wallbox in 5 s von ueber +10 kW auf unter -10 kW
+   gewischt wird (dann gilt wieder das Poti). Faellt der Broker aus, gilt ebenfalls das Poti.
+   Der Worker liefert zusaetzlich, womit die Wallbox gerade wirklich rechnet (ist: Watt, Quelle poti|app, Stellung des Potis). */
+var RESERVE={ URL:"https://zuhause.zuhause-worker.workers.dev/wallbox", MAX_KW:11, VORGABEN:[-3,0,1,2,3], _t:0, _d:null };
+RESERVE.kw=function(w){ var s=(w/1000).toFixed(1); return (s==="-0.0"?"0.0":s).replace(".",",")+" kW"; };
+RESERVE.alter=function(iso){ var m=Math.round((Date.now()-Date.parse(iso))/60000); return isNaN(m)?"":m<1?"gerade eben":m<60?"vor "+m+" min":"vor "+Math.round(m/60)+" h"; };
+RESERVE.zeichnen=function(){ var g=function(id){ return document.getElementById(id); }, d=RESERVE._d; if(!g("rs-ist")) return;
+  if(!d){ g("rs-ist").textContent="–"; return; }
+  var ist=d.ist, soll=d.soll, txt;
+  if(ist && typeof ist.w==="number"){
+    txt="Die Wallbox rechnet mit <b>"+RESERVE.kw(ist.w)+"</b> ("+(ist.quelle==="app"?"App":"Poti")+")"+
+      (ist.quelle==="app" && typeof ist.poti_w==="number" ? " · Poti steht auf "+RESERVE.kw(ist.poti_w) : "")+
+      ' <span class="tag">'+RESERVE.alter(ist.zeit)+'</span>';
+  } else txt="Die Wallbox hat noch nichts gemeldet.";
+  g("rs-ist").innerHTML=txt;
+  var uebernommen = ist && (soll==="poti" ? ist.quelle==="poti" : (ist.quelle==="app" && Math.abs(ist.w-soll)<=1));
+  var jung = ist && Date.now()-Date.parse(ist.zeit)<20*60000;
+  g("rs-soll").innerHTML="Gewünscht: <b>"+(soll==="poti"?"Poti":RESERVE.kw(soll)+" (App)")+"</b> · "+
+    (uebernommen && jung ? '<span style="color:var(--green)">von der Wallbox übernommen</span>' :
+     uebernommen ? "zuletzt von der Wallbox übernommen" : '<span style="color:var(--amber)">wartet auf die Wallbox (Pi, Regelzyklus bis 1 min)</span>');
+  // Regler nur nachfuehren, solange niemand daran ist
+  var a=document.activeElement, r=g("rs-regler"), z=g("rs-zahl");
+  if(a!==r && a!==z && !RESERVE._ediert){ var kw=(soll==="poti" ? (ist && typeof ist.w==="number" ? ist.w : 0) : soll)/1000;
+    kw=Math.max(-RESERVE.MAX_KW, Math.min(RESERVE.MAX_KW, kw)); r.value=z.value=kw.toFixed(1); } };
+RESERVE.laden=function(){ return j(RESERVE.URL).then(function(d){ RESERVE._d=d; RESERVE.zeichnen(); }).catch(function(e){ console.error(e);
+  var el=document.getElementById("rs-ist"); if(el) el.textContent="Stand konnte nicht geladen werden."; }); };
+// Wunsch an den Worker (Token je Geraet einmal abfragen und merken, gleich wie bei Asche/Schnitzel)
+RESERVE.senden=function(soll){
+  var tok=lsGet("asche_token");
+  if(!tok){ tok=prompt("Token für das Setzen (einmalig je Gerät, gleich wie bei Asche und Schnitzel):"); if(!tok) return Promise.reject(new Error("abgebrochen")); lsSet("asche_token",tok); }
+  return fetch(RESERVE.URL,{method:"POST", headers:{"Content-Type":"application/json","X-Asche-Token":tok}, body:JSON.stringify({soll:soll})})
+    .then(function(r){ if(r.status===401){ try{ localStorage.removeItem("asche_token"); }catch(e){} throw new Error("Token falsch"); }
+      if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }); };
+RESERVE.panel={
+  reset:function(){ RESERVE._t=0; RESERVE._ediert=false; },
+  html:function(){ return '<div class="panel"><h2>🔌 Reserveleistung beim Laden</h2>'+
+      '<div id="rs-ist" style="margin-bottom:4px">wird geladen…</div><div id="rs-soll" class="note" style="margin:0 0 10px"></div>'+
+      '<div style="display:flex;gap:10px;align-items:center;max-width:520px;margin-bottom:10px">'+
+        '<input id="rs-regler" type="range" min="-'+RESERVE.MAX_KW+'" max="'+RESERVE.MAX_KW+'" step="0.1" value="0" style="flex:1" aria-label="Reserve in kW">'+
+        '<input id="rs-zahl" type="number" min="-'+RESERVE.MAX_KW+'" max="'+RESERVE.MAX_KW+'" step="0.1" value="0" style="width:5.5em" aria-label="Reserve in kW"> <span>kW</span></div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+
+        RESERVE.VORGABEN.map(function(v){ return '<button class="btn" data-rs="'+v+'">'+String(v).replace("-","−")+' kW</button>'; }).join("")+
+        '<span style="flex:1"></span><button class="btn" id="rs-setzen" style="border-color:var(--green)">Setzen</button><button class="btn" id="rs-poti">Zurück auf Poti</button></div>'+
+      '<div class="note" id="rs-msg"></div>'+
+      '<details class="note as-info"><summary>So funktioniert es</summary>Die Wallbox lädt mit <b>PV − Boiler − Reserve</b>. Die Reserve ist die Leistung, die für das Haus übrig bleiben soll; negativ heisst: bewusst Netzstrom zum Laden zulassen. '+
+      'Standardmässig bestimmt sie das <b>Poti an der Wallbox</b>. Hier lässt sie sich zusätzlich digital einstellen (−11 bis +11 kW), auch von unterwegs. '+
+      'Der App-Wert gilt, bis du <b>«Zurück auf Poti»</b> drückst oder das Poti an der Wallbox in weniger als 5 Sekunden von über +10 kW auf unter −10 kW gewischt wird. Ist der Broker (Raspberry Pi) ausgefallen, gilt automatisch das Poti. '+
+      'Der Wunsch läuft über den Cloudflare Worker und die HausBroker-Bridge zur Wallbox und ist darum erst nach einigen Sekunden dort; die Wallbox übernimmt ihn im nächsten Regelzyklus (höchstens 1 min).</details></div>'; },
+  bind:function(){ var g=function(id){ return document.getElementById(id); }, r=g("rs-regler"), z=g("rs-zahl"), m=g("rs-msg");
+    if(!r) return;
+    var meld=function(t,c){ m.textContent=t; m.style.color=c||""; };
+    r.addEventListener("input",function(){ RESERVE._ediert=true; z.value=Number(r.value).toFixed(1); });
+    z.addEventListener("input",function(){ RESERVE._ediert=true; r.value=z.value; });
+    var senden=function(soll, was){ meld("sende …"); RESERVE.senden(soll).then(function(d){ RESERVE._d=d; RESERVE._ediert=false; RESERVE.zeichnen(); meld(was+" gesendet (bei der Wallbox in einigen Sekunden)."); })
+      .catch(function(e){ meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); }); };
+    var setze=function(kw){ var n=Number(String(kw).replace(",","."));
+      if(String(kw).trim()==="" || !isFinite(n) || Math.abs(n)>RESERVE.MAX_KW){ meld("Bitte einen Wert zwischen −"+RESERVE.MAX_KW+" und "+RESERVE.MAX_KW+" kW eingeben.", "var(--red)"); return; }
+      z.value=r.value=n.toFixed(1); senden(Math.round(n*1000), RESERVE.kw(Math.round(n*1000))); };
+    g("rs-setzen").addEventListener("click",function(){ setze(z.value); });
+    g("rs-poti").addEventListener("click",function(){ senden("poti","«Zurück auf Poti»"); });
+    document.querySelectorAll("button[data-rs]").forEach(function(b){ b.addEventListener("click",function(){ setze(b.dataset.rs); }); }); },
+  load:function(){ RESERVE.laden(); }
+};
+var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([RESERVE.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
   // Zwei Quellen getrennt: Wallbox live (Kanal 172228, Minutentakt) und Auto (ID.3 via
   // Tibber Data API, GitHub-Actions-Poller, Kanal 3514838) - mit eigener Aktualitaet.
   sections:[
