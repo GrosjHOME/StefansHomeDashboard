@@ -4757,20 +4757,27 @@ DOKU.diagramme=function(body){
    Deshalb vor dem Oeffnen: Erlaubnis abfragen (navigator.permissions "local-network", aelter "local-network-access"); steht sie
    auf "fragen", loest ein kurzer Abruf mit targetAddressSpace "local" die Frage von Chrome aus (dafuer erlaubt Chrome den
    http-Abruf aus der https-Seite). Ist der Zugriff verboten oder der Pi nicht erreichbar, steht ein Hinweis im Info-Fenster statt
-   einer schwarzen Seite. Browser ohne diese Regel (Firefox, Safari, aeltere Chrome) oeffnen wie bisher direkt. */
-var PI={ URL:"http://192.168.0.50:8080/" };
+   einer schwarzen Seite. Browser ohne diese Regel (Firefox, Safari, aeltere Chrome) oeffnen wie bisher direkt.
+   Unterwegs ueber Tailscale (VPN, laeuft auf dem Pi und auf dem Handy) gibt es die Heimadresse nicht, der Pi heisst dort
+   "hausbroker" (PI.URL_VPN). Beim Oeffnen werden deshalb beide Adressen gleichzeitig geprueft, die erste erreichbare gewinnt.
+   Kommt keine durch, stehen beide als Link im Hinweis (falls Chrome den Probe-Abruf der Tailscale-Adresse nicht zulaesst). */
+var PI={ URL:"http://192.168.0.50:8080/", URL_VPN:"http://hausbroker:8080/" };
 // Erlaubnis "Lokales Netzwerk" von Chrome: "granted" | "denied" | "prompt", null = Browser kennt sie nicht
 PI.erlaubnis=function(){ if(!navigator.permissions || !navigator.permissions.query) return Promise.resolve(null);
   var namen=["local-network","local-network-access"], i=0;
   function weiter(){ if(i>=namen.length) return Promise.resolve(null); var n=namen[i++];
     try{ return navigator.permissions.query({name:n}).then(function(s){ return s.state; }, weiter); }catch(e){ return weiter(); } }
   return weiter(); };
-// Ist der Pi erreichbar? Ein Abruf mit targetAddressSpace "local" loest bei Bedarf die Frage von Chrome aus. true = Antwort erhalten
-PI.pruefen=function(ms){ return new Promise(function(fertig){ var ctl=window.AbortController ? new AbortController() : null, done=false;
+// Ist der Pi unter dieser Adresse erreichbar? Ein Abruf mit targetAddressSpace "local" loest bei Bedarf die Frage von Chrome aus. true = Antwort erhalten
+PI.pruefen=function(ms, url){ return new Promise(function(fertig){ var ctl=window.AbortController ? new AbortController() : null, done=false;
   var t=setTimeout(function(){ if(ctl) ctl.abort(); if(!done){ done=true; fertig(false); } }, ms);
-  try{ fetch(PI.URL, {mode:"no-cors", cache:"no-store", targetAddressSpace:"local", signal:ctl ? ctl.signal : undefined})
+  try{ fetch(url || PI.URL, {mode:"no-cors", cache:"no-store", targetAddressSpace:"local", signal:ctl ? ctl.signal : undefined})
     .then(function(){ if(!done){ done=true; clearTimeout(t); fertig(true); } }, function(){ if(!done){ done=true; clearTimeout(t); fertig(false); } });
   }catch(e){ clearTimeout(t); fertig(false); } }); };
+// Unter welcher Adresse ist der Pi erreichbar? Heimnetz und Tailscale gleichzeitig pruefen: die erste Antwort gewinnt, null = keine
+PI.finden=function(ms){ return new Promise(function(fertig){ var adressen=[PI.URL, PI.URL_VPN], offen=adressen.length, done=false;
+  adressen.forEach(function(u){ PI.pruefen(ms, u).then(function(ok){ offen--; if(done) return;
+    if(ok){ done=true; fertig(u); } else if(!offen){ done=true; fertig(null); } }); }); }); };
 (function(){
   var dlg=document.getElementById("pi-dlg"), frame=document.getElementById("pi-frame"), btn=document.getElementById("info-pi"), info=document.getElementById("info-dlg"), msg=document.getElementById("info-msg");
   if(!dlg||!frame||!btn) return;
@@ -4785,21 +4792,25 @@ PI.pruefen=function(ms){ return new Promise(function(fertig){ var ctl=window.Abo
   dlg.addEventListener("cancel",function(e){ e.preventDefault(); zu(); });
   dlg.querySelector(".dlg-x").addEventListener("click",zu);
   dlg.addEventListener("click",function(e){ if(e.target===dlg) zu(); });
-  // Meldung im Info-Fenster, optional mit Link zur Pi-Seite (falls Chrome den Tab nach der Frage nicht mehr selbst oeffnen darf)
+  // Meldung im Info-Fenster, optional mit Link zur Pi-Seite (falls Chrome den Tab nach der Frage nicht mehr selbst oeffnen darf).
+  // link: true = beide Adressen (Heimnetz und Tailscale), sonst die eine Adresse
+  function linkDazu(url, t){ var e=document.createElement("a"); e.href=url; e.target="_blank"; e.rel="noopener"; e.textContent=t; msg.appendChild(document.createTextNode(" ")); msg.appendChild(e); }
   function sag(text, lang, link){ if(!msg) return; msg.textContent=text; msg.classList.toggle("lang", !!lang);
-    if(link){ var a=document.createElement("a"); a.href=PI.URL; a.target="_blank"; a.rel="noopener"; a.textContent="Pi-Webseite öffnen"; msg.appendChild(document.createTextNode(" ")); msg.appendChild(a); } }
-  function oeffnen(){ var w=window.open(PI.URL,"_blank","noopener");
-    if(w) sag("Pi-Seite in neuem Tab (nur im Heimnetz erreichbar)"); else sag("Der Browser hat den neuen Tab blockiert:", false, true); }
+    if(link===true){ linkDazu(PI.URL, "Pi-Webseite öffnen"); msg.appendChild(document.createTextNode(" ·")); linkDazu(PI.URL_VPN, "über Tailscale öffnen"); }
+    else if(link) linkDazu(link, "Pi-Webseite öffnen"); }
+  function oeffnen(url){ url=url || PI.URL; var w=window.open(url,"_blank","noopener");
+    if(w) sag(url===PI.URL_VPN ? "Pi-Seite in neuem Tab (über Tailscale)" : "Pi-Seite in neuem Tab (Heimnetz)"); else sag("Der Browser hat den neuen Tab blockiert:", false, url); }
   var HINWEIS_VERBOTEN="Chrome blockiert den Zugriff aufs Heimnetz für das Dashboard. Erlauben: das Dashboard im Chrome-Browser öffnen, auf das Symbol links neben der Adresse tippen → Berechtigungen → «Lokales Netzwerk» → Zulassen (gilt dann auch für die App).";
-  var HINWEIS_WEG="Keine Verbindung zum Pi. Die Pi-Seite geht nur im Heimnetz (WLAN) – bist du zu Hause, prüfe, ob der Pi läuft. Hat Chrome nach dem lokalen Netzwerk gefragt, bitte «Zulassen» wählen.";
+  var HINWEIS_WEG="Keine Verbindung zum Pi. Die Pi-Seite geht im Heimnetz (WLAN) oder unterwegs mit eingeschaltetem Tailscale – bist du zu Hause, prüfe, ob der Pi läuft. Hat Chrome nach dem lokalen Netzwerk gefragt, bitte «Zulassen» wählen.";
   btn.addEventListener("click",function(){
     if(imFenster()){ zeigen(); return; }
     PI.erlaubnis().then(function(st){
-      if(st===null){ oeffnen(); return; }                              // Browser ohne diese Regel: wie bisher
+      if(st===null){ oeffnen();                                        // Browser ohne diese Regel: wie bisher die Heimadresse (pruefen geht dort nicht),
+        if(msg){ msg.appendChild(document.createTextNode(" Unterwegs:")); linkDazu(PI.URL_VPN, "über Tailscale öffnen"); } return; }   // dazu der Link fuer unterwegs
       if(st==="denied"){ sag(HINWEIS_VERBOTEN, true); return; }
       sag(st==="granted" ? "Verbinde mit dem Pi …" : "Chrome fragt nach dem Zugriff aufs Heimnetz – bitte «Zulassen» wählen …", true);
-      return PI.pruefen(st==="granted" ? 4000 : 60000).then(function(ok){
-        if(ok){ if(st==="granted") oeffnen(); else sag("Zugriff erlaubt:", false, true); return; }   // nach der Frage: Link antippen (neue Geste fuer den Tab)
+      return PI.finden(st==="granted" ? 4000 : 60000).then(function(url){
+        if(url){ if(st==="granted") oeffnen(url); else sag("Zugriff erlaubt:", false, url); return; }   // nach der Frage: Link antippen (neue Geste fuer den Tab)
         return PI.erlaubnis().then(function(st2){ sag(st2==="denied" ? HINWEIS_VERBOTEN : HINWEIS_WEG, true, st2!=="denied"); });
       });
     }).catch(function(){ oeffnen(); });
