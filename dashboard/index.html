@@ -2259,6 +2259,19 @@ RESERVE.knoepfe=function(){ var d=RESERVE._d, soll=d ? d.soll : null, ed=!!RESER
   if(st){ st.disabled=!ed; st.classList.toggle("gewaehlt", ed); } };
 RESERVE.laden=function(){ return j(RESERVE.URL).then(function(d){ RESERVE._d=d; RESERVE.zeichnen(); }).catch(function(e){ console.error(e);
   var el=document.getElementById("rs-ist"); if(el) el.textContent="Stand konnte nicht geladen werden."; }); };
+// Nach dem Senden nicht auf den Minutentakt der Seite warten: alle 5 s nachfragen, bis Wallbox (Reserve) und Boiler/Wallbox
+// (Vorrang) den Wunsch uebernommen haben, hoechstens 3 min lang und nur solange der Tab Wallbox offen und sichtbar ist.
+RESERVE.offen=function(){ var d=RESERVE._d; if(!d) return true;
+  var ist=d.ist, soll=d.soll, v=d.vorrang;
+  var res = ist && (soll==="poti" ? ist.quelle==="poti" : (ist.quelle==="app" && Math.abs(ist.w-soll)<=1));
+  var vor = !v || (v.ist && v.ist.boiler===v.soll && v.ist.wallbox===v.soll);
+  return !(res && vor); };
+RESERVE.nachfassen=function(){ RESERVE._bis=Date.now()+180000; if(RESERVE._nf) return;
+  RESERVE._nf=setInterval(function(){
+    var stopp=function(){ clearInterval(RESERVE._nf); RESERVE._nf=null; };
+    if(!document.getElementById("rs-ist") || Date.now()>RESERVE._bis){ stopp(); return; }
+    if(document.hidden) return;
+    RESERVE.laden().then(function(){ if(!RESERVE.offen()) stopp(); }); }, 5000); };
 // Wunsch an den Worker (Token je Geraet einmal abfragen und merken, gleich wie bei Asche/Schnitzel)
 RESERVE.senden=function(soll){
   var tok=lsGet("asche_token");
@@ -2286,7 +2299,7 @@ RESERVE.panel={
     var meld=function(t,c){ m.textContent=t; m.style.color=c||""; };
     r.addEventListener("input",function(){ RESERVE._ediert=true; z.value=Number(r.value).toFixed(1); RESERVE.knoepfe(); });
     z.addEventListener("input",function(){ RESERVE._ediert=true; r.value=z.value; RESERVE.knoepfe(); });
-    var senden=function(soll, was){ meld("sende …"); RESERVE.senden(soll).then(function(d){ RESERVE._d=d; RESERVE._ediert=false; RESERVE.zeichnen(); meld(was+" gesendet (bei der Wallbox in einigen Sekunden)."); })
+    var senden=function(soll, was){ meld("sende …"); RESERVE.senden(soll).then(function(d){ RESERVE._d=d; RESERVE._ediert=false; RESERVE.zeichnen(); RESERVE.nachfassen(); meld(was+" gesendet (bei der Wallbox in einigen Sekunden)."); })
       .catch(function(e){ meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); RESERVE.knoepfe(); }); };
     var setze=function(kw){ var n=Number(String(kw).replace(",","."));
       if(String(kw).trim()==="" || !isFinite(n) || Math.abs(n)>RESERVE.MAX_KW){ meld("Bitte einen Wert zwischen −"+RESERVE.MAX_KW+" und "+RESERVE.MAX_KW+" kW eingeben.", "var(--red)"); return; }
@@ -2334,7 +2347,7 @@ VORRANG.panel={
     document.querySelectorAll("button[data-vr]").forEach(function(b){ b.addEventListener("click",function(){
       var v=RESERVE._d && RESERVE._d.vorrang; if(!v || v.soll===b.dataset.vr || VORRANG._sendet) return;
       VORRANG._sendet=true; VORRANG.zeichnen(); meld("sende …");
-      VORRANG.senden(b.dataset.vr).then(function(d){ RESERVE._d=d; VORRANG._sendet=false; RESERVE.zeichnen(); meld("«"+VORRANG.NAME[b.dataset.vr]+" zuerst» gesendet (bei Boiler und Wallbox in einigen Sekunden)."); })
+      VORRANG.senden(b.dataset.vr).then(function(d){ RESERVE._d=d; VORRANG._sendet=false; RESERVE.zeichnen(); RESERVE.nachfassen(); meld("«"+VORRANG.NAME[b.dataset.vr]+" zuerst» gesendet (bei Boiler und Wallbox in einigen Sekunden)."); })
         .catch(function(e){ VORRANG._sendet=false; VORRANG.zeichnen(); meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); }); }); });
     VORRANG.zeichnen(); },
   load:function(){}   // der Stand kommt mit RESERVE.laden()
