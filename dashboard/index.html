@@ -2603,7 +2603,15 @@ ASCHE.temps=function(){ return j("https://api.open-meteo.com/v1/forecast?latitud
 ASCHE.lokal=function(){ var l=[], p={}; try{ l=JSON.parse(localStorage.getItem("asche_leerungen")||"[]"); p=JSON.parse(localStorage.getItem("asche_anteile")||"{}"); }catch(e){} return {l:l, p:p}; };
 // s = Schnitzel-Daten von heizung.ts (Auffuellungen des Bunkers, Lager); null = der Server liefert noch keine Schnitzel-Daten (alte Version ohne Schnitzel)
 ASCHE.leerungen=function(){ if(!ASCHE.URL){ var d=ASCHE.lokal(); d.s=null; return Promise.resolve(d); }
-  return j(ASCHE.URL).then(function(r){ return {l:(r&&r.leerungen)||[], p:(r&&r.anteile)||{}, s:(r&&r.schnitzel)||null}; }); };
+  return j(ASCHE.URL).then(function(r){ ASCHE._geloescht=(r&&Array.isArray(r.geloescht)) ? r.geloescht : []; ASCHE.geloeschtZeigen();
+    return {l:(r&&r.leerungen)||[], p:(r&&r.anteile)||{}, s:(r&&r.schnitzel)||null}; }); };
+// Zuletzt geloeschte Leerung (der Worker bewahrt sie auf): Hinweis mit Knopf "Wiederherstellen", 30 Tage lang.
+ASCHE.zeitText=function(iso){ var d=new Date(iso); return ASCHE.fmtTag(ymdLocal(d))+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); };
+ASCHE.geloeschtLetzte=function(){ var g=(ASCHE._geloescht||[]).filter(function(x){ return x && Date.now()-Date.parse(x.am)<30*864e5; });
+  g.sort(function(a,b){ return Date.parse(a.am)-Date.parse(b.am); }); return g.length ? g[g.length-1] : null; };
+ASCHE.geloeschtZeigen=function(){ var el=document.getElementById("as-geloescht"); if(!el) return; var x=ASCHE.geloeschtLetzte();
+  el.innerHTML = x ? 'Gelöscht am '+ASCHE.zeitText(x.am)+': Leerung vom <b>'+ASCHE.zeitText(x.zeit)+'</b> ('+Math.round(x.pct)+' %) '+
+    '<button class="btn" id="as-zurueck">Wiederherstellen</button>' : ""; };
 // An heizung.ts senden (Token je Geraet einmal abfragen und merken); liefert die ganze Antwort
 ASCHE.senden=function(method, body){
   var tok=null; try{ tok=localStorage.getItem("asche_token"); }catch(e){}
@@ -2779,6 +2787,7 @@ ASCHE.panel={
         '<label>Füllstand beim Leeren<select id="as-pctsel">'+[10,20,30,40,50,60,70,80,90,100].map(function(p){ return '<option value="'+p+'"'+(p===ASCHE.anteil()?' selected':'')+'>'+p+' %</option>'; }).join("")+'</select></label>'+
         '<button class="btn" id="as-ok">Asche geleert</button><button class="btn" id="as-undo">Letzte Leerung löschen</button>'+
         '<span class="frei-msg" id="as-msg"></span></div>'+
+        '<div class="note" id="as-geloescht"></div>'+
       '</div>'; },
   // Tabelle + Erklaerung: steht als letztes Feld in der Grafik-Reihe, neben dem Fuellstand-Diagramm
   htmlTab:function(){ var sel=ASCHE.verlaufTab(), anz=function(k){ return k===sel?"":' style="display:none"'; };
@@ -2807,8 +2816,13 @@ ASCHE.panel={
       if(!confirm("Asche-Leerung am "+ASCHE.fmtTag(d)+" um "+hm+" Uhr bei "+pct+" % Füllstand eintragen?")) return;
       var zeit=new Date(ts).toISOString();   // genaue Uhrzeit: der Rest des Tages zaehlt schon zum neuen Intervall
       ASCHE.schreiben("POST", zeit, pct).then(function(){ sag("Leerung eingetragen.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht gespeichert: "+e.message); }); });
+    if(g("as-geloescht")) g("as-geloescht").addEventListener("click",function(ev){ if(!ev.target || ev.target.id!=="as-zurueck") return;
+      var x=ASCHE.geloeschtLetzte(); if(!x) return;
+      if(!confirm("Gelöschte Leerung vom "+ASCHE.zeitText(x.zeit)+" Uhr ("+Math.round(x.pct)+" % Füllstand) wieder eintragen?")) return;
+      ASCHE.schreiben("POST", x.zeit, Math.round(x.pct)).then(function(){ sag("Leerung wiederhergestellt.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht wiederhergestellt: "+e.message); }); });
+    ASCHE.geloeschtZeigen();
     if(g("as-undo")) g("as-undo").addEventListener("click",function(){ ASCHE.leerungen().then(function(d){ var l=d.l; if(!l.length){ sag("Keine Leerung vorhanden."); return; }
-      var z=l[l.length-1]; if(!confirm("Letzte Leerung ("+ASCHE.fmtTag(ymdLocal(new Date(z)))+") löschen?")) return;
+      var z=l[l.length-1]; if(!confirm("Letzte Leerung vom "+ASCHE.zeitText(z)+" Uhr wirklich löschen?\n\nSie lässt sich danach 30 Tage lang hier wiederherstellen.")) return;
       return ASCHE.schreiben("DELETE", z).then(function(){ sag("Leerung gelöscht.","var(--green)"); neu(); }); }).catch(function(e){ sag("Nicht gelöscht: "+e.message); }); }); },
   load:function(){ if(Date.now()-ASCHE._t<600000) return; ASCHE._t=Date.now();
     var g=function(id){ return document.getElementById(id); };

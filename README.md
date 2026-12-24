@@ -572,6 +572,7 @@ ThingSpeak (beim ersten Mal ab dem 1. September also ein paar Läufe, bis die er
 | **Quelltext** | `cloudflare/src/heizung.ts` – Cloudflare Worker (bis 12/2026 Val Town) |
 | **Speicher** | Blob `asche_leerungen`: `leerungen` (Zeitpunkte, UTC) und `anteile` (Füllstand beim Leeren in %, fehlt = 100 %); Blob `schnitzel_daten`: Auffüllungen des Bunkers und Lager (siehe [Schnitzel-Prognose](#schnitzel-prognose-cloudflare)) |
 | **Umgebungsvariable** | `ASCHE_TOKEN` – frei gewähltes Passwort; nur wer es kennt, kann Leerungen, Auffüllungen und Lager-Einträge eintragen oder löschen |
+| **Gelöschte Leerungen** | Der Worker bewahrt die letzten zehn gelöschten Asche-Leerungen auf (Feld `geloescht` im GET: Zeit, Füllstand, wann gelöscht). Das Dashboard zeigt die zuletzt gelöschte 30 Tage lang bei der Aschebox mit dem Knopf «Wiederherstellen» |
 | **Web-Adresse** | im Dashboard `ASCHE.URL` (leer = Leerungen nur im jeweiligen Browser) |
 
 <details>

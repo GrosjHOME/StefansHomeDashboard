@@ -8,7 +8,8 @@
 //
 // Speicher: Blob "asche_leerungen" = { leerungen: ["2026-10-17T10:00:00.000Z", ...],   (UTC, aufsteigend)
 //                                       anteile:   { "2026-10-17T10:00:00.000Z": 90 } }   (Fuellstand beim Leeren in %)
-// GET                           -> { leerungen: [...], anteile: {...} }   (oeffentlich, nur Lesen)
+// GET                           -> { leerungen: [...], anteile: {...}, geloescht: [{ zeit, pct, am }] }   (oeffentlich, nur Lesen)
+//                                  geloescht = die zuletzt geloeschten Leerungen (zum Wiederherstellen: POST mit zeit und pct)
 // POST   { zeit?: ISO, pct?: n } -> Leerung eintragen (Standard: jetzt, 100 %); pct 10-100        } Header X-Asche-Token
 // DELETE { zeit: ISO }          -> diese Leerung entfernen (Rueckgaengig)                          } = Umgebungsvariable ASCHE_TOKEN
 // Fehlt ein Anteil (alte Eintraege), gilt 100 %.
@@ -53,7 +54,11 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Asche-Token",
 };
 
-type Daten = { leerungen: string[]; anteile: Record<string, number> };
+// geloescht: die zuletzt geloeschten Leerungen (hoechstens GELOESCHT_MAX), damit ein Fehlgriff mit einem Klick zurueckgeholt
+// werden kann: { zeit, pct = Fuellstand beim Leeren, am = wann geloescht }. Wird die Leerung wieder eingetragen, faellt sie hier weg.
+type Geloescht = { zeit: string; pct: number; am: string };
+type Daten = { leerungen: string[]; anteile: Record<string, number>; geloescht: Geloescht[] };
+const GELOESCHT_MAX = 10;
 
 type Schnitzel = { auffuellungen: string[]; rest: Record<string, number>; lager: string[]; bestand: Record<string, number> };
 
@@ -74,6 +79,9 @@ async function lesen(): Promise<Daten> {
   return {
     leerungen: Array.isArray(d?.leerungen) ? (d!.leerungen as string[]) : [],
     anteile: d?.anteile && typeof d.anteile === "object" ? (d.anteile as Record<string, number>) : {},
+    geloescht: Array.isArray(d?.geloescht)
+      ? (d!.geloescht as Geloescht[]).filter((g) => g && typeof g.zeit === "string" && typeof g.am === "string" && isFinite(Number(g.pct)))
+      : [],
   };
 }
 
@@ -129,7 +137,13 @@ export default async function (req: Request): Promise<Response> {
       if (!isFinite(pct) || pct < 10 || pct > 100) return antwort(400, { fehler: "pct ungültig (10 bis 100)" });
       if (!d.leerungen.includes(zeit)) d.leerungen.push(zeit);
       d.anteile[zeit] = Math.round(pct);
+      d.geloescht = d.geloescht.filter((g) => g.zeit !== zeit);   // wieder eingetragen: nicht mehr "geloescht"
     } else {
+      if (d.leerungen.includes(zeit)) {
+        d.geloescht = d.geloescht.filter((g) => g.zeit !== zeit);
+        d.geloescht.push({ zeit, pct: d.anteile[zeit] ?? 100, am: new Date().toISOString() });
+        d.geloescht = d.geloescht.slice(-GELOESCHT_MAX);
+      }
       d.leerungen = d.leerungen.filter((z) => z !== zeit);
       delete d.anteile[zeit];
     }
