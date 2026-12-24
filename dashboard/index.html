@@ -96,6 +96,13 @@
   .btn{cursor:pointer; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:8px; padding:7px 12px; font-size:.85rem; font-weight:600;}
   @media (hover:hover){ .btn:hover:not(:disabled){border-color:var(--green);} }   /* nur mit Maus: auf dem Handy bliebe der Rahmen nach dem Antippen haengen */
   .btn.gewaehlt{border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green);}   /* angewaehlter Wert */
+  /* Vorrang Boiler/Auto: zweigeteilter Schalter wie auf der Pi-Seite */
+  .vr-schalter{display:flex; max-width:460px; border:1px solid var(--line); border-radius:10px; overflow:hidden;}
+  .vr-schalter button{flex:1; padding:13px 10px; font:inherit; font-size:1.05em; border:0; background:transparent; color:inherit; cursor:pointer;}
+  .vr-schalter button + button{border-left:1px solid var(--line);}
+  .vr-schalter button.aktiv{background:var(--green); color:#fff; font-weight:700;}
+  .vr-schalter button:disabled{cursor:default;}
+  .vr-schalter button:disabled:not(.aktiv){opacity:.55;}
   .btn:disabled{opacity:.45; cursor:default;}
   #info-msg{font-size:.82rem; color:var(--muted);}
   #info-msg.lang{flex-basis:100%; line-height:1.4;} #info-msg a{color:var(--blue); font-weight:600;}
@@ -2242,7 +2249,7 @@ RESERVE.zeichnen=function(){ var g=function(id){ return document.getElementById(
   var a=document.activeElement, r=g("rs-regler"), z=g("rs-zahl");
   if(a!==r && a!==z && !RESERVE._ediert){ var kw=(soll==="poti" ? (ist && typeof ist.w==="number" ? ist.w : 0) : soll)/1000;
     kw=Math.max(-RESERVE.MAX_KW, Math.min(RESERVE.MAX_KW, kw)); r.value=z.value=kw.toFixed(1); }
-  RESERVE.knoepfe(); };
+  RESERVE.knoepfe(); VORRANG.zeichnen(); };
 // Gruener Rahmen nur beim angewaehlten Wert: fester Wert bzw. "Zurueck auf Poti", wenn er gerade gilt. "Setzen" nur aktiv (und gruen),
 // solange am Schieber oder an der Zahl etwas verstellt ist; dann ist kein fester Wert angewaehlt.
 RESERVE.knoepfe=function(){ var d=RESERVE._d, soll=d ? d.soll : null, ed=!!RESERVE._ediert;
@@ -2290,7 +2297,49 @@ RESERVE.panel={
     RESERVE.knoepfe(); },
   load:function(){ RESERVE.laden(); }
 };
-var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([RESERVE.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
+/* ================= Vorrang PV-Strom: Boiler oder Auto zuerst =================
+   Gleicher Schalter wie auf der Pi-Seite (MQTT-Topic haus/prioritaet), aber ueber den Worker, damit es auch von unterwegs geht:
+   Dashboard -> /wallbox (Feld "vorrang", gleiches Token) -> HausBroker-Bridge -> haus/prioritaet. Der Stand kommt mit demselben
+   Abruf wie die Reserve (RESERVE._d.vorrang); ist.boiler / ist.wallbox = womit die beiden Steuerungen zuletzt gerechnet haben. */
+var VORRANG={ NAME:{ boiler:"Boiler", auto:"Auto" } };
+VORRANG.zeichnen=function(){ var g=function(id){ return document.getElementById(id); }, st=g("vr-stand"); if(!st) return;
+  var d=RESERVE._d, v=d && d.vorrang;
+  var kn=document.querySelectorAll("button[data-vr]");
+  if(!v){ st.textContent = d ? "Der Worker kennt den Vorrang noch nicht." : "–"; kn.forEach(function(b){ b.disabled=true; b.classList.remove("aktiv"); }); return; }
+  kn.forEach(function(b){ b.disabled=!!VORRANG._sendet; b.classList.toggle("aktiv", b.dataset.vr===v.soll); });
+  var ist=v.ist, teile=[];
+  if(ist){ ["boiler","wallbox"].forEach(function(k){ if(ist[k]) teile.push((k==="boiler"?"Boiler":"Wallbox")+" rechnet mit «"+VORRANG.NAME[ist[k]]+" zuerst»"); }); }
+  var ok = ist && ist.boiler===v.soll && ist.wallbox===v.soll;
+  st.innerHTML="Gewünscht: <b>"+VORRANG.NAME[v.soll]+" zuerst</b> · "+
+    (ok ? '<span style="color:var(--green)">von Boiler und Wallbox übernommen</span>' :
+     teile.length ? '<span style="color:var(--amber)">'+teile.join(", ")+'</span>' : '<span style="color:var(--amber)">noch keine Rückmeldung von Boiler und Wallbox</span>')+
+    (ist && ist.zeit ? ' <span class="tag">'+RESERVE.alter(ist.zeit)+'</span>' : ""); };
+VORRANG.senden=function(wert){
+  var tok=lsGet("asche_token");
+  if(!tok){ tok=prompt("Token für das Setzen (einmalig je Gerät, gleich wie bei Asche und Schnitzel):"); if(!tok) return Promise.reject(new Error("abgebrochen")); lsSet("asche_token",tok); }
+  return fetch(RESERVE.URL,{method:"POST", headers:{"Content-Type":"application/json","X-Asche-Token":tok}, body:JSON.stringify({vorrang:wert})})
+    .then(function(r){ if(r.status===401){ try{ localStorage.removeItem("asche_token"); }catch(e){} throw new Error("Token falsch"); }
+      if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }); };
+VORRANG.panel={
+  reset:function(){ VORRANG._sendet=false; },
+  html:function(){ return '<div class="panel"><h2>⚡ Vorrang PV-Strom</h2>'+
+      '<div class="vr-schalter"><button data-vr="boiler" disabled>Boiler zuerst</button><button data-vr="auto" disabled>Auto zuerst</button></div>'+
+      '<div id="vr-stand" class="note" style="margin:8px 0 0">wird geladen…</div><div class="note" id="vr-msg"></div>'+
+      '<details class="note as-info"><summary>So funktioniert es</summary>Boiler und Wallbox teilen sich den PV-Strom. Bei <b>«Boiler zuerst»</b> (Standard) lädt das Auto nur mit dem, was der Boiler übrig lässt; '+
+      'bei <b>«Auto zuerst»</b> zieht der Boiler die Ladeleistung des Autos von der PV-Leistung ab und wartet. Der Schalter ist derselbe wie auf der Pi-Seite, geht hier aber auch von unterwegs: '+
+      'Der Wunsch läuft über den Cloudflare Worker und die HausBroker-Bridge zum Broker und ist nach einigen Sekunden dort; Boiler und Wallbox übernehmen ihn im nächsten Regelzyklus. '+
+      'Die Auswertungen im Dashboard (PV-Anteil beim Laden) rechnen weiterhin mit «Boiler zuerst».</details></div>'; },
+  bind:function(){ var m=document.getElementById("vr-msg"); if(!m) return;
+    var meld=function(t,c){ m.textContent=t; m.style.color=c||""; };
+    document.querySelectorAll("button[data-vr]").forEach(function(b){ b.addEventListener("click",function(){
+      var v=RESERVE._d && RESERVE._d.vorrang; if(!v || v.soll===b.dataset.vr || VORRANG._sendet) return;
+      VORRANG._sendet=true; VORRANG.zeichnen(); meld("sende …");
+      VORRANG.senden(b.dataset.vr).then(function(d){ RESERVE._d=d; VORRANG._sendet=false; RESERVE.zeichnen(); meld("«"+VORRANG.NAME[b.dataset.vr]+" zuerst» gesendet (bei Boiler und Wallbox in einigen Sekunden)."); })
+        .catch(function(e){ VORRANG._sendet=false; VORRANG.zeichnen(); meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); }); }); });
+    VORRANG.zeichnen(); },
+  load:function(){}   // der Stand kommt mit RESERVE.laden()
+};
+var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([VORRANG.panel, RESERVE.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
   // Zwei Quellen getrennt: Wallbox live (Kanal 172228, Minutentakt) und Auto (ID.3 via
   // Tibber Data API, GitHub-Actions-Poller, Kanal 3514838) - mit eigener Aktualitaet.
   sections:[

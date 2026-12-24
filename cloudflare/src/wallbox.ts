@@ -20,6 +20,13 @@
 //       basisRev: die Aenderung gilt nur, wenn rev noch so ist (sonst 409 mit dem aktuellen Stand): so ueberschreibt die Bridge
 //       nie einen neueren Wunsch aus der App mit einem alten Wert vom Broker.
 //       -> der Stand wie bei GET
+//
+// Vorrang Boiler/Auto (MQTT-Topic haus/prioritaet) laeuft ueber denselben Pfad, damit die Bridge mit einem einzigen Abruf
+// auskommt. Eigene Tabelle "haus_vorrang" (eine Zeile): soll = "boiler" (Standard) | "auto", rev, geaendert, quelle,
+// ist_boiler / ist_wallbox = womit Boiler und Wallbox zuletzt gerechnet haben ("boiler" | "auto"), ist_zeit.
+//   GET   liefert zusaetzlich  vorrang: { soll, rev, geaendert, quelle, ist: { boiler, wallbox, zeit } | null }
+//   POST  App:    { vorrang: "boiler" | "auto" }
+//         Bridge: { vorrang?: ..., vorrangBasisRev?: n, vorrangIst?: { boiler?: ..., wallbox?: ... } }   (409 wie bei soll)
 
 import { sqlite, env } from "./plattform.ts";
 
@@ -45,6 +52,17 @@ function schema() {
        ist_zeit TEXT
      )`,
     `INSERT OR IGNORE INTO wallbox_reserve (id) VALUES (1)`,
+    `CREATE TABLE IF NOT EXISTS haus_vorrang (
+       id INTEGER PRIMARY KEY CHECK (id = 1),
+       soll TEXT NOT NULL DEFAULT 'boiler',
+       rev INTEGER NOT NULL DEFAULT 0,
+       geaendert TEXT,
+       quelle TEXT,
+       ist_boiler TEXT,
+       ist_wallbox TEXT,
+       ist_zeit TEXT
+     )`,
+    `INSERT OR IGNORE INTO haus_vorrang (id) VALUES (1)`,
   ]);
   return schemaBereit;
 }
@@ -59,13 +77,35 @@ async function lesen(): Promise<Zeile> {
   return r.rows[0] as Zeile;
 }
 
-function stand(z: Zeile) {
+type VorrangZeile = {
+  soll: string; rev: number; geaendert: string | null; quelle: string | null;
+  ist_boiler: string | null; ist_wallbox: string | null; ist_zeit: string | null;
+};
+
+async function vorrangLesen(): Promise<VorrangZeile> {
+  const r = await sqlite.execute("SELECT soll, rev, geaendert, quelle, ist_boiler, ist_wallbox, ist_zeit FROM haus_vorrang WHERE id = 1");
+  return r.rows[0] as VorrangZeile;
+}
+
+// "boiler" | "auto" -> derselbe Text; alles andere null = ungueltig
+export function vorrangText(v: unknown): string | null {
+  return v === "boiler" || v === "auto" ? v : null;
+}
+
+function stand(z: Zeile, v: VorrangZeile) {
   return {
     soll: z.soll === "poti" ? "poti" : Number(z.soll),
     rev: z.rev,
     geaendert: z.geaendert,
     quelle: z.quelle,
     ist: z.ist_zeit === null ? null : { w: z.ist_w, quelle: z.ist_quelle, poti_w: z.ist_poti_w, zeit: z.ist_zeit },
+    vorrang: {
+      soll: v.soll === "auto" ? "auto" : "boiler",
+      rev: v.rev,
+      geaendert: v.geaendert,
+      quelle: v.quelle,
+      ist: v.ist_zeit === null ? null : { boiler: v.ist_boiler, wallbox: v.ist_wallbox, zeit: v.ist_zeit },
+    },
     jetzt: new Date().toISOString(),
   };
 }
@@ -89,7 +129,7 @@ export default async function (req: Request): Promise<Response> {
   try {
     await schema();
 
-    if (req.method === "GET") return antwort(200, stand(await lesen()));
+    if (req.method === "GET") return antwort(200, stand(await lesen(), await vorrangLesen()));
 
     if (req.method === "POST") {
       const ascheToken = env("ASCHE_TOKEN"), bridgeToken = env("PUMPWERK_TOKEN");
@@ -103,13 +143,32 @@ export default async function (req: Request): Promise<Response> {
       if (!b || typeof b !== "object") return antwort(400, { fehler: "erwartet ein JSON-Objekt" });
 
       let z = await lesen();
+      let v = await vorrangLesen();
       const jetzt = new Date().toISOString();
+
+      // Erst alles pruefen, dann schreiben: eine Anfrage mit einem ungueltigen Teil aendert nichts.
+      const vorrangNeu = "vorrang" in b ? vorrangText(b.vorrang) : null;
+      if ("vorrang" in b) {
+        if (vorrangNeu === null) return antwort(400, { fehler: 'vorrang: "boiler" oder "auto"' });
+        if (alsBridge && !alsApp && typeof b.vorrangBasisRev === "number" && b.vorrangBasisRev !== v.rev) {
+          return antwort(409, { fehler: "vorrang: rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v) });
+        }
+      }
+      let vIst: { boiler: string | null; wallbox: string | null } | null = null;
+      if ("vorrangIst" in b) {
+        if (!alsBridge) return antwort(401, { fehler: "vorrangIst darf nur die Bridge melden" });
+        const i = b.vorrangIst as Record<string, unknown> | null;
+        vIst = i && typeof i === "object" ? { boiler: vorrangText(i.boiler), wallbox: vorrangText(i.wallbox) } : null;
+        if (!vIst || (vIst.boiler === null && vIst.wallbox === null)) {
+          return antwort(400, { fehler: 'vorrangIst: { boiler?: "boiler" | "auto", wallbox?: "boiler" | "auto" }' });
+        }
+      }
 
       if ("soll" in b) {
         const neu = sollText(b.soll);
         if (neu === null) return antwort(400, { fehler: `soll: "poti" oder eine Zahl von -${MAX_W} bis ${MAX_W} (W)` });
         if (alsBridge && !alsApp && typeof b.basisRev === "number" && b.basisRev !== z.rev) {
-          return antwort(409, { fehler: "rev hat sich geaendert (neuerer Wunsch)", ...stand(z) });
+          return antwort(409, { fehler: "rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v) });
         }
         if (neu !== z.soll) {
           await sqlite.execute({
@@ -133,7 +192,23 @@ export default async function (req: Request): Promise<Response> {
         z = await lesen();
       }
 
-      return antwort(200, stand(z));
+      if (vorrangNeu !== null && vorrangNeu !== v.soll) {
+        await sqlite.execute({
+          sql: "UPDATE haus_vorrang SET soll = ?, rev = rev + 1, geaendert = ?, quelle = ? WHERE id = 1",
+          args: [vorrangNeu, jetzt, alsApp ? "app" : "bridge"],
+        });
+        v = await vorrangLesen();
+      }
+      if (vIst) {
+        // nur gemeldete Geraete ueberschreiben (COALESCE): die Bridge kennt nach einem Neustart evtl. erst eines
+        await sqlite.execute({
+          sql: "UPDATE haus_vorrang SET ist_boiler = COALESCE(?, ist_boiler), ist_wallbox = COALESCE(?, ist_wallbox), ist_zeit = ? WHERE id = 1",
+          args: [vIst.boiler, vIst.wallbox, jetzt],
+        });
+        v = await vorrangLesen();
+      }
+
+      return antwort(200, stand(z, v));
     }
 
     return antwort(405, { fehler: "Methode nicht erlaubt" });
