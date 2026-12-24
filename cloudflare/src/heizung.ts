@@ -10,6 +10,7 @@
 //                                       anteile:   { "2026-10-17T10:00:00.000Z": 90 } }   (Fuellstand beim Leeren in %)
 // GET                           -> { leerungen: [...], anteile: {...}, geloescht: [{ zeit, pct, am }] }   (oeffentlich, nur Lesen)
 //                                  geloescht = die zuletzt geloeschten Leerungen (zum Wiederherstellen: POST mit zeit und pct)
+//                                  papierkorb = zuletzt geloeschte Auffuellungen, Lager-Eintraege und Reinigungen (siehe unten)
 // POST   { zeit?: ISO, pct?: n } -> Leerung eintragen (Standard: jetzt, 100 %); pct 10-100        } Header X-Asche-Token
 // DELETE { zeit: ISO }          -> diese Leerung entfernen (Rueckgaengig)                          } = Umgebungsvariable ASCHE_TOKEN
 // Fehlt ein Anteil (alte Eintraege), gilt 100 %.
@@ -69,6 +70,27 @@ async function lesenSchnitzel(): Promise<Schnitzel> {
   return { auffuellungen: liste(d?.auffuellungen), rest: obj(d?.rest), lager: liste(d?.lager), bestand: obj(d?.bestand) };
 }
 
+// Papierkorb fuer Bunker-Auffuellungen, Lager-Eintraege und Reinigungen (Asche-Leerungen: Feld "geloescht" oben):
+// Blob "heizung_papierkorb" = [{ art: "schnitzel" | "lager" | "reinigung" | "fuehler", zeit, wert?, am }], hoechstens PAPIERKORB_MAX.
+// wert = Rest vorher in % (schnitzel) bzw. Bestand in m3 (lager). Wird der Eintrag wieder eingetragen, faellt er hier weg.
+const KEY_PAPIERKORB = "heizung_papierkorb", PAPIERKORB_MAX = 30;
+type Abfall = { art: string; zeit: string; wert?: number; am: string };
+
+async function lesenPapierkorb(): Promise<Abfall[]> {
+  const d = (await blob.getJSON(KEY_PAPIERKORB).catch(() => null)) as unknown;
+  return Array.isArray(d) ? (d as Abfall[]).filter((x) => x && typeof x.art === "string" && typeof x.zeit === "string" && typeof x.am === "string") : [];
+}
+
+// rein = true: Eintrag wurde geloescht (merken); false: wieder eingetragen (vergessen). Schreibt nur, wenn sich etwas aendert.
+async function papierkorb(rein: boolean, art: string, zeit: string, wert?: number): Promise<void> {
+  const alt = await lesenPapierkorb();
+  let neu = alt.filter((x) => !(x.art === art && x.zeit === zeit));
+  if (rein) neu.push({ art, zeit, ...(wert === undefined ? {} : { wert }), am: new Date().toISOString() });
+  else if (neu.length === alt.length) return;
+  neu = neu.slice(-PAPIERKORB_MAX);
+  await blob.setJSON(KEY_PAPIERKORB, neu);
+}
+
 async function lesenReinigungen(key = KEY_REINIGUNG): Promise<string[]> {
   const d = (await blob.getJSON(key).catch(() => null)) as { reinigungen?: unknown } | null;
   return Array.isArray(d?.reinigungen) ? (d!.reinigungen as string[]) : [];
@@ -93,7 +115,7 @@ export default async function (req: Request): Promise<Response> {
     if (req.method === "GET") {
       const prognose = (await blob.getJSON(KEY_PROGNOSE).catch(() => null)) ?? null;
       return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(), prognose, reinigungen: await lesenReinigungen(),
-        fuehlerReinigungen: await lesenReinigungen(KEY_FUEHLER) });
+        fuehlerReinigungen: await lesenReinigungen(KEY_FUEHLER), papierkorb: await lesenPapierkorb() });
     }
     if (req.method !== "POST" && req.method !== "DELETE") return antwort(405, { fehler: "Methode nicht erlaubt" });
     const token = env("ASCHE_TOKEN");
@@ -106,9 +128,11 @@ export default async function (req: Request): Promise<Response> {
     if (body.art === "reinigung" || body.art === "fuehler") {
       const key = body.art === "fuehler" ? KEY_FUEHLER : KEY_REINIGUNG;
       let r = await lesenReinigungen(key);
-      if (req.method === "POST") { if (!r.includes(zeit)) r.push(zeit); } else r = r.filter((z) => z !== zeit);
+      const war = r.includes(zeit);
+      if (req.method === "POST") { if (!war) r.push(zeit); } else r = r.filter((z) => z !== zeit);
       r.sort();
       await blob.setJSON(key, { reinigungen: r });
+      if (req.method === "POST") await papierkorb(false, body.art, zeit); else if (war) await papierkorb(true, body.art, zeit);
       console.log(`${req.method} ${body.art} ${zeit} -> ${r.length} Eintraege`);
       return antwort(200, { ...(await lesen()), schnitzel: await lesenSchnitzel(),
         reinigungen: await lesenReinigungen(), fuehlerReinigungen: await lesenReinigungen(KEY_FUEHLER) });
@@ -116,6 +140,7 @@ export default async function (req: Request): Promise<Response> {
     if (body.art === "schnitzel" || body.art === "lager") {
       const s = await lesenSchnitzel(), bunker = body.art === "schnitzel";
       const liste = bunker ? s.auffuellungen : s.lager, werte = bunker ? s.rest : s.bestand;
+      let war = false, geloeschterWert: number | undefined;
       if (req.method === "POST") {
         const v = Number(bunker ? body.rest : body.m3);
         if (bunker && (!isFinite(v) || v < 0 || v > 90)) return antwort(400, { fehler: "rest ungültig (0 bis 90 %)" });
@@ -123,11 +148,13 @@ export default async function (req: Request): Promise<Response> {
         if (!liste.includes(zeit)) liste.push(zeit);
         werte[zeit] = Math.round(v * 10) / 10;
       } else {
-        const i = liste.indexOf(zeit); if (i >= 0) liste.splice(i, 1);
+        const i = liste.indexOf(zeit);
+        if (i >= 0) { liste.splice(i, 1); geloeschterWert = werte[zeit] ?? (bunker ? 0 : undefined); war = true; }
         delete werte[zeit];
       }
       liste.sort();
       await blob.setJSON(KEY_SCHNITZEL, s);
+      if (req.method === "POST") await papierkorb(false, body.art, zeit); else if (war) await papierkorb(true, body.art, zeit, geloeschterWert);
       console.log(`${req.method} ${body.art} ${zeit}${req.method === "POST" ? " " + werte[zeit] + (bunker ? " % Rest" : " m3") : ""}`);
       return antwort(200, { ...(await lesen()), schnitzel: s });
     }

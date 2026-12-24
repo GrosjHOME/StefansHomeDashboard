@@ -2603,8 +2603,28 @@ ASCHE.temps=function(){ return j("https://api.open-meteo.com/v1/forecast?latitud
 ASCHE.lokal=function(){ var l=[], p={}; try{ l=JSON.parse(localStorage.getItem("asche_leerungen")||"[]"); p=JSON.parse(localStorage.getItem("asche_anteile")||"{}"); }catch(e){} return {l:l, p:p}; };
 // s = Schnitzel-Daten von heizung.ts (Auffuellungen des Bunkers, Lager); null = der Server liefert noch keine Schnitzel-Daten (alte Version ohne Schnitzel)
 ASCHE.leerungen=function(){ if(!ASCHE.URL){ var d=ASCHE.lokal(); d.s=null; return Promise.resolve(d); }
-  return j(ASCHE.URL).then(function(r){ ASCHE._geloescht=(r&&Array.isArray(r.geloescht)) ? r.geloescht : []; ASCHE.geloeschtZeigen();
+  return j(ASCHE.URL).then(function(r){ ASCHE._geloescht=(r&&Array.isArray(r.geloescht)) ? r.geloescht : []; ASCHE.geloeschtZeigen(); PAPIERKORB.merke(r);
     return {l:(r&&r.leerungen)||[], p:(r&&r.anteile)||{}, s:(r&&r.schnitzel)||null}; }); };
+// Papierkorb fuer Bunker-Auffuellungen, Lager-Eintraege und Reinigungen (Worker: Feld papierkorb = [{art, zeit, wert, am}]):
+// je Kachel ein Hinweis mit Knopf "Wiederherstellen", 30 Tage lang, die neusten drei.
+var PAPIERKORB={ _l:[], WO:{ "sz-geloescht":["schnitzel","lager"], "rg-geloescht":["reinigung","fuehler"] } };
+PAPIERKORB.text=function(x){ var z=ASCHE.fmtZeit(Date.parse(x.zeit));
+  return x.art==="schnitzel" ? "Auffüllen vom <b>"+z+"</b> (Rest vorher "+(x.wert||0)+" %)" : x.art==="lager" ? "Lager-Eintrag vom <b>"+z+"</b> ("+x.wert+" m³)" :
+         x.art==="fuehler" ? "Abgasfühler-Reinigung vom <b>"+z+"</b>" : "Kessel-Reinigung vom <b>"+z+"</b>"; };
+PAPIERKORB.fuer=function(id){ var arten=PAPIERKORB.WO[id]||[];
+  return PAPIERKORB._l.filter(function(x){ return x && arten.indexOf(x.art)>=0 && Date.now()-Date.parse(x.am)<30*864e5 && (x.art!=="lager" || x.wert>=1); })
+    .sort(function(a,b){ return Date.parse(b.am)-Date.parse(a.am); }).slice(0,3); };
+PAPIERKORB.zeigen=function(){ Object.keys(PAPIERKORB.WO).forEach(function(id){ var el=document.getElementById(id); if(!el) return;
+  el.innerHTML=PAPIERKORB.fuer(id).map(function(x,i){ return '<div>Gelöscht am '+ASCHE.fmtZeit(Date.parse(x.am))+': '+PAPIERKORB.text(x)+' <button class="btn" data-pk="'+i+'">Wiederherstellen</button></div>'; }).join(""); }); };
+PAPIERKORB.merke=function(r){ PAPIERKORB._l=(r && Array.isArray(r.papierkorb)) ? r.papierkorb : []; PAPIERKORB.zeigen(); };
+PAPIERKORB.binde=function(id, sag, neu){ var el=document.getElementById(id); if(!el) return;
+  el.addEventListener("click",function(ev){ var b=ev.target && ev.target.closest ? ev.target.closest("button[data-pk]") : null; if(!b) return;
+    var x=PAPIERKORB.fuer(id)[Number(b.dataset.pk)]; if(!x) return;
+    if(!confirm(PAPIERKORB.text(x).replace(/<\/?b>/g,"")+" wieder eintragen?")) return;
+    var p = x.art==="schnitzel" ? ASCHE.senden("POST",{art:"schnitzel", zeit:x.zeit, rest:x.wert||0}) : x.art==="lager" ? ASCHE.senden("POST",{art:"lager", zeit:x.zeit, m3:x.wert}) :
+            x.art==="fuehler" ? REINIGUNG.schreibenFuehler("POST", x.zeit) : REINIGUNG.schreiben("POST", x.zeit);
+    p.then(function(){ sag("Eintrag wiederhergestellt.","var(--green)"); neu(); }).catch(function(e){ sag("Nicht wiederhergestellt: "+e.message); }); });
+  PAPIERKORB.zeigen(); };
 // Zuletzt geloeschte Leerung (der Worker bewahrt sie auf): Hinweis mit Knopf "Wiederherstellen", 30 Tage lang.
 ASCHE.zeitText=function(iso){ var d=new Date(iso); return ASCHE.fmtTag(ymdLocal(d))+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); };
 ASCHE.geloeschtLetzte=function(){ var g=(ASCHE._geloescht||[]).filter(function(x){ return x && Date.now()-Date.parse(x.am)<30*864e5; });
@@ -2984,6 +3004,7 @@ SCHNITZEL.panel={
         '<label>Bestand danach (m³)<input type="number" id="sz-lm3" value="'+SCHNITZEL.LAGER+'" min="1" max="200" step="1" style="width:7em"></label>'+
         '<button class="btn" id="sz-lok">Lager gefüllt</button><button class="btn" id="sz-lundo">Letzten Lager-Eintrag löschen</button>'+
         '<span class="frei-msg" id="sz-msg"></span></div>'+
+        '<div class="note" id="sz-geloescht"></div>'+
       '<details class="note as-info"><summary>Schätzung aus der Austragung – so wird gerechnet</summary>Die <b>Austragung</b> fördert die Schnitzel aus dem '+SCHNITZEL.BUNKER+'-m³-Bunker in den 2-m³-Behälter vor dem Kessel – ihre Laufzeit ist das Mass für den Verbrauch. '+
         '<b>Verbrauch pro Stunde Austragung</b> = '+SCHNITZEL.BUNKER+' m³ × (100 % − Rest vorher) ÷ Austragung zwischen zwei Auffüllungen (Median aller Intervalle). Solange es noch kein ganzes Intervall gibt, gilt als Startwert '+
         SCHNITZEL.START_M3_H+' m³ je Stunde Austragung. '+
@@ -2995,6 +3016,7 @@ SCHNITZEL.panel={
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     function sag(t,farbe){ var m=g("sz-msg"); if(m){ m.textContent=t; m.style.color=farbe||"var(--red)"; } }
     function neu(){ SCHNITZEL._t=0; SCHNITZEL.panel.load(); }
+    PAPIERKORB.binde("sz-geloescht", sag, neu);
     // Schreiben nur, wenn heizung.ts die Schnitzel kennt - die alte asche.ts wuerde den Eintrag sonst als Asche-Leerung speichern
     function bereit(){ return ASCHE.leerungen().then(function(d){ if(!d.s) throw new Error("der Server liefert keine Schnitzel-Daten (alte Version) – Worker neu ausrollen"); return d; }); }
     function zeitAus(dId, tId){ var d=g(dId).value, hm=(tId && g(tId).value)||"12:00", ts=new Date(d+"T"+hm+":00").getTime();
@@ -3335,7 +3357,7 @@ REINIGUNG.lokal=function(key){ try{ var a=JSON.parse(localStorage.getItem(key||"
 REINIGUNG._srvF=null; REINIGUNG.fuehler=[];   // Abgasfuehler-Reinigungen [ISO] (srvF: true = im Worker gespeichert)
 // {l: [ISO, ...] aufsteigend, srv: true = auf dem Server (Worker) gespeichert}
 REINIGUNG.liste=function(){ if(!ASCHE.URL) return Promise.resolve({l:REINIGUNG.lokal(), srv:false});
-  return j(ASCHE.URL).then(function(r){ var srv=!!(r && Array.isArray(r.reinigungen)), srvF=!!(r && Array.isArray(r.fuehlerReinigungen)); REINIGUNG._srv=srv; REINIGUNG._srvF=srvF;
+  return j(ASCHE.URL).then(function(r){ PAPIERKORB.merke(r); var srv=!!(r && Array.isArray(r.reinigungen)), srvF=!!(r && Array.isArray(r.fuehlerReinigungen)); REINIGUNG._srv=srv; REINIGUNG._srvF=srvF;
     REINIGUNG.fuehler=(srvF?r.fuehlerReinigungen:REINIGUNG.lokal("fuehler_reinigungen")).slice().sort();
     return {l:(srv?r.reinigungen:REINIGUNG.lokal()).slice().sort(), srv:srv}; }); };
 // Abgasfuehler-Reinigung speichern: im Worker nur, wenn er das Feld kennt (ein aelterer Worker wuerde sie sonst als Asche-Leerung speichern)
@@ -3425,7 +3447,7 @@ REINIGUNG.panel={
         '<label>Gereinigt am<input type="date" id="rg-d" value="'+heute+'" max="'+heute+'"></label>'+
         '<label>Uhrzeit<input type="time" id="rg-t" value="'+ASCHE.jetztHm()+'"></label>'+
         '<button class="btn" id="rg-ok">Kessel gereinigt</button><button class="btn" id="rg-fok">Abgasfühler gereinigt</button><button class="btn" id="rg-undo">Letzten Eintrag löschen</button><span class="frei-msg" id="rg-msg"></span></div>'+
-      '<div class="note" id="rg-hinweis"></div>'+
+      '<div class="note" id="rg-geloescht"></div><div class="note" id="rg-hinweis"></div>'+
       '<details class="note as-info"><summary>So wird gerechnet</summary>Belag im Wärmetauscher lässt weniger Wärme ins Wasser, das Abgas wird heisser. Gemessen wird je Tag die <b>Abgas-Spitze</b> der Heizzyklen (Median, Glutstösse zählen nicht). '+
         '<b>Nach der Reinigung</b> = Median der ersten bis zu 3 Tage nach dem Reinigungstag (der Tag selbst ist gemischt), <b>Vor der Reinigung</b> = die 3 Tage davor, <b>jetzt</b> = die letzten bis zu 3 Tage mit Heizzyklen, nach einer Reinigung nur Tage <b>nach</b> dem Reinigungstag (sonst fliesst der alte Belag ein). '+
         '<b>Anstieg</b> = jetzt − nach der Reinigung, beurteilt erst ab dem '+REINIGUNG.MIN_TAGE+'. Tag nach der Reinigung (vorher steht der Bezug noch nicht fest): bis +'+REINIGUNG.WARN+' K grün, bis +'+REINIGUNG.ROT+' K orange, ab +'+REINIGUNG.ROT+' K rot = Reinigung empfohlen. Ab 5 Tagen nach der Reinigung schätzt eine Gerade durch die Tageswerte, wann +'+REINIGUNG.ROT+' K erreicht sind. '+
@@ -3434,6 +3456,7 @@ REINIGUNG.panel={
   bind:function(){ var g=function(id){ return document.getElementById(id); };
     function sag(t,farbe){ var m=g("rg-msg"); if(m){ m.textContent=t; m.style.color=farbe||"var(--red)"; } }
     function neu(){ REINIGUNG._t=0; REINIGUNG.panel.load(); }
+    PAPIERKORB.binde("rg-geloescht", sag, neu);
     if(g("rg-ok")) g("rg-ok").addEventListener("click",function(){ var d=g("rg-d").value, hm=g("rg-t").value||"12:00", ts=new Date(d+"T"+hm+":00").getTime();
       if(!d || isNaN(ts)){ sag("Bitte Datum und Uhrzeit prüfen."); return; }
       if(ts>Date.now()+60000){ sag("Die Reinigung liegt in der Zukunft – bitte die Uhrzeit prüfen."); return; }
