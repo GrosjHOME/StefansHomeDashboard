@@ -730,7 +730,7 @@ Die Meldung selbst braucht kein Passwort (jeder, der die Adresse kennt, könnte 
 
 Die Wallbox lädt mit **PV − Boiler − Reserve**. Die Reserve bestimmt standardmässig das **Poti** an der Wallbox (±11,25 kW).
 Im Wallbox-Tab des Dashboards gibt es die Karte **«🔌 Reserveleistung beim Laden»**: Schieber und Eingabefeld
-(−11 bis +11 kW), Schnellwahl (−3, 0, 1, 2, 3 kW), **«Setzen»** und **«Zurück auf Poti»**. Das geht auch **von unterwegs**
+(−11 bis +11 kW), Schnellwahl (−5, −3, 0, 0,5, 1, 1,5, 2, 3 kW), **«Setzen»** und **«Zurück auf Poti»**. Das geht auch **von unterwegs**
 (Mobilfunk), weil der Wunsch nicht direkt zum Pi geht, sondern über den Worker.
 
 - **Weg:** Dashboard → `POST /wallbox` (Worker) → die HausBroker-Bridge auf dem Pi holt ihn alle ~10 s → MQTT `haus/wallbox/reserve_soll`
