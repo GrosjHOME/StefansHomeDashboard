@@ -27,6 +27,15 @@
 //   GET   liefert zusaetzlich  vorrang: { soll, rev, geaendert, quelle, ist: { boiler, wallbox, zeit } | null }
 //   POST  App:    { vorrang: "boiler" | "auto" }
 //         Bridge: { vorrang?: ..., vorrangBasisRev?: n, vorrangIst?: { boiler?: ..., wallbox?: ... } }   (409 wie bei soll)
+//
+// Ladeziel an der Wallbox (MQTT-Topic haus/wallbox/ladeziel_soll), ebenfalls ueber diesen Pfad. Tabelle "wallbox_ladeziel"
+// (eine Zeile): soll = "aus" (Standard) oder ganze Zahl 30..100 (%), rev, geaendert, quelle, ist_ziel / ist_status = womit die
+// Wallbox zuletzt gerechnet hat ("aus" | %, "aus" | "offen" | "erreicht" | "kein_wert"), ist_zeit.
+// Tabelle "wallbox_ladeziel_verlauf" (zeit, soll): jede Aenderung von soll, fuer die Linie in der Grafik des Dashboards.
+//   GET   liefert zusaetzlich  ladeziel: { soll, rev, geaendert, quelle, ist: { ziel, status, zeit } | null,
+//                                          verlauf: [{ zeit, soll }] (aelteste zuerst, hoechstens die letzten 100 Aenderungen) }
+//   POST  App:    { ladeziel: "aus" | <%> }
+//         Bridge: { ladeziel?: ..., ladezielBasisRev?: n, ladezielIst?: { ziel: "aus" | <%>, status: ... } }   (409 wie bei soll)
 
 import { sqlite, env } from "./plattform.ts";
 
@@ -63,6 +72,18 @@ function schema() {
        ist_zeit TEXT
      )`,
     `INSERT OR IGNORE INTO haus_vorrang (id) VALUES (1)`,
+    `CREATE TABLE IF NOT EXISTS wallbox_ladeziel (
+       id INTEGER PRIMARY KEY CHECK (id = 1),
+       soll TEXT NOT NULL DEFAULT 'aus',
+       rev INTEGER NOT NULL DEFAULT 0,
+       geaendert TEXT,
+       quelle TEXT,
+       ist_ziel TEXT,
+       ist_status TEXT,
+       ist_zeit TEXT
+     )`,
+    `INSERT OR IGNORE INTO wallbox_ladeziel (id) VALUES (1)`,
+    `CREATE TABLE IF NOT EXISTS wallbox_ladeziel_verlauf (zeit TEXT NOT NULL, soll TEXT NOT NULL)`,
   ]);
   return schemaBereit;
 }
@@ -92,7 +113,31 @@ export function vorrangText(v: unknown): string | null {
   return v === "boiler" || v === "auto" ? v : null;
 }
 
-function stand(z: Zeile, v: VorrangZeile) {
+type LadezielZeile = {
+  soll: string; rev: number; geaendert: string | null; quelle: string | null;
+  ist_ziel: string | null; ist_status: string | null; ist_zeit: string | null;
+  verlauf: { zeit: string; soll: string }[];
+};
+const VERLAUF_MAX = 100;
+
+async function ladezielLesen(): Promise<LadezielZeile> {
+  const r = await sqlite.execute("SELECT soll, rev, geaendert, quelle, ist_ziel, ist_status, ist_zeit FROM wallbox_ladeziel WHERE id = 1");
+  const v = await sqlite.execute(`SELECT zeit, soll FROM wallbox_ladeziel_verlauf ORDER BY zeit DESC LIMIT ${VERLAUF_MAX}`);
+  return { ...(r.rows[0] as LadezielZeile), verlauf: (v.rows as { zeit: string; soll: string }[]).slice().reverse() };
+}
+
+const LADEZIEL_MIN = 30, LADEZIEL_MAX = 100;   // wie Config::LADEZIEL_MIN_PROZENT / LADEZIEL_MAX_PROZENT an der Wallbox
+const LADEZIEL_STATUS = ["aus", "offen", "erreicht", "kein_wert"];
+
+// "aus" oder ganze Zahl 30..100 -> gespeicherter Text; null = ungueltig
+export function ladezielText(v: unknown): string | null {
+  if (v === "aus") return "aus";
+  if (typeof v === "number" && Number.isInteger(v) && v >= LADEZIEL_MIN && v <= LADEZIEL_MAX) return String(v);
+  return null;
+}
+const ladezielWert = (t: string | null) => (t === null ? null : t === "aus" ? "aus" : Number(t));
+
+function stand(z: Zeile, v: VorrangZeile, l: LadezielZeile) {
   return {
     soll: z.soll === "poti" ? "poti" : Number(z.soll),
     rev: z.rev,
@@ -105,6 +150,14 @@ function stand(z: Zeile, v: VorrangZeile) {
       geaendert: v.geaendert,
       quelle: v.quelle,
       ist: v.ist_zeit === null ? null : { boiler: v.ist_boiler, wallbox: v.ist_wallbox, zeit: v.ist_zeit },
+    },
+    ladeziel: {
+      soll: ladezielWert(l.soll),
+      rev: l.rev,
+      geaendert: l.geaendert,
+      quelle: l.quelle,
+      ist: l.ist_zeit === null ? null : { ziel: ladezielWert(l.ist_ziel), status: l.ist_status, zeit: l.ist_zeit },
+      verlauf: l.verlauf.map((e) => ({ zeit: e.zeit, soll: ladezielWert(e.soll) })),
     },
     jetzt: new Date().toISOString(),
   };
@@ -129,7 +182,7 @@ export default async function (req: Request): Promise<Response> {
   try {
     await schema();
 
-    if (req.method === "GET") return antwort(200, stand(await lesen(), await vorrangLesen()));
+    if (req.method === "GET") return antwort(200, stand(await lesen(), await vorrangLesen(), await ladezielLesen()));
 
     if (req.method === "POST") {
       const ascheToken = env("ASCHE_TOKEN"), bridgeToken = env("PUMPWERK_TOKEN");
@@ -144,6 +197,7 @@ export default async function (req: Request): Promise<Response> {
 
       let z = await lesen();
       let v = await vorrangLesen();
+      let l = await ladezielLesen();
       const jetzt = new Date().toISOString();
 
       // Erst alles pruefen, dann schreiben: eine Anfrage mit einem ungueltigen Teil aendert nichts.
@@ -151,7 +205,7 @@ export default async function (req: Request): Promise<Response> {
       if ("vorrang" in b) {
         if (vorrangNeu === null) return antwort(400, { fehler: 'vorrang: "boiler" oder "auto"' });
         if (alsBridge && !alsApp && typeof b.vorrangBasisRev === "number" && b.vorrangBasisRev !== v.rev) {
-          return antwort(409, { fehler: "vorrang: rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v) });
+          return antwort(409, { fehler: "vorrang: rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v, l) });
         }
       }
       let vIst: { boiler: string | null; wallbox: string | null } | null = null;
@@ -164,11 +218,30 @@ export default async function (req: Request): Promise<Response> {
         }
       }
 
+      const ladezielNeu = "ladeziel" in b ? ladezielText(b.ladeziel) : null;
+      if ("ladeziel" in b) {
+        if (ladezielNeu === null) return antwort(400, { fehler: `ladeziel: "aus" oder eine ganze Zahl von ${LADEZIEL_MIN} bis ${LADEZIEL_MAX} (%)` });
+        if (alsBridge && !alsApp && typeof b.ladezielBasisRev === "number" && b.ladezielBasisRev !== l.rev) {
+          return antwort(409, { fehler: "ladeziel: rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v, l) });
+        }
+      }
+      let lIst: { ziel: string; status: string } | null = null;
+      if ("ladezielIst" in b) {
+        if (!alsBridge) return antwort(401, { fehler: "ladezielIst darf nur die Bridge melden" });
+        const i = b.ladezielIst as Record<string, unknown> | null;
+        const ziel = i && typeof i === "object" ? ladezielText(i.ziel) : null;
+        const st = i && typeof i === "object" && typeof i.status === "string" && LADEZIEL_STATUS.includes(i.status) ? i.status : null;
+        if (ziel === null || st === null) {
+          return antwort(400, { fehler: 'ladezielIst: { ziel: "aus" | Zahl, status: "aus" | "offen" | "erreicht" | "kein_wert" }' });
+        }
+        lIst = { ziel, status: st };
+      }
+
       if ("soll" in b) {
         const neu = sollText(b.soll);
         if (neu === null) return antwort(400, { fehler: `soll: "poti" oder eine Zahl von -${MAX_W} bis ${MAX_W} (W)` });
         if (alsBridge && !alsApp && typeof b.basisRev === "number" && b.basisRev !== z.rev) {
-          return antwort(409, { fehler: "rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v) });
+          return antwort(409, { fehler: "rev hat sich geaendert (neuerer Wunsch)", ...stand(z, v, l) });
         }
         if (neu !== z.soll) {
           await sqlite.execute({
@@ -208,7 +281,25 @@ export default async function (req: Request): Promise<Response> {
         v = await vorrangLesen();
       }
 
-      return antwort(200, stand(z, v));
+      if (ladezielNeu !== null && ladezielNeu !== l.soll) {
+        await sqlite.execute({
+          sql: "UPDATE wallbox_ladeziel SET soll = ?, rev = rev + 1, geaendert = ?, quelle = ? WHERE id = 1",
+          args: [ladezielNeu, jetzt, alsApp ? "app" : "bridge"],
+        });
+        await sqlite.execute({ sql: "INSERT INTO wallbox_ladeziel_verlauf (zeit, soll) VALUES (?, ?)", args: [jetzt, ladezielNeu] });
+        // alte Eintraege wegraeumen (die Grafik zeigt hoechstens einige Wochen)
+        await sqlite.execute(`DELETE FROM wallbox_ladeziel_verlauf WHERE zeit NOT IN (SELECT zeit FROM wallbox_ladeziel_verlauf ORDER BY zeit DESC LIMIT ${VERLAUF_MAX})`);
+        l = await ladezielLesen();
+      }
+      if (lIst) {
+        await sqlite.execute({
+          sql: "UPDATE wallbox_ladeziel SET ist_ziel = ?, ist_status = ?, ist_zeit = ? WHERE id = 1",
+          args: [lIst.ziel, lIst.status, jetzt],
+        });
+        l = await ladezielLesen();
+      }
+
+      return antwort(200, stand(z, v, l));
     }
 
     return antwort(405, { fehler: "Methode nicht erlaubt" });

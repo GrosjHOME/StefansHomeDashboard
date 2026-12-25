@@ -105,7 +105,7 @@ flowchart LR
 ```
 
 Das Dashboard liest ThingSpeak und Open-Meteo direkt und ruft nur den Worker auf (`/prognose`, `/heizung`, `/geraete`, `/pumpwerk`).
-Geschrieben wird vom Dashboard nur in `/heizung` (Asche-Leerungen, Bunker, Lager, Reinigungen; mit Token), `/geraete` (Meldung des Geräts) und `/wallbox` (Reserveleistung und Vorrang Boiler/Auto, mit Token).
+Geschrieben wird vom Dashboard nur in `/heizung` (Asche-Leerungen, Bunker, Lager, Reinigungen; mit Token), `/geraete` (Meldung des Geräts) und `/wallbox` (Reserveleistung, Vorrang Boiler/Auto und Ladeziel an der Wallbox, mit Token).
 Der **Wächter** im Worker liest ThingSpeak, Open-Meteo und die Einträge der Heizung und schickt bei Störungen eine E-Mail über Resend.
 Der **Monatsbericht** läuft nicht im Worker, sondern auf dem Pi (die kostenlose Stufe erlaubt dem Worker zu wenig Rechenzeit) und holt
 dieselben Quellen. Was jede Datei **liest** und **schreibt**, steht in der Tabelle weiter unten.
@@ -121,7 +121,7 @@ Worker** (Ordner `cloudflare/`, Name `zuhause`); die Schnittstellen sind dieselb
 | `/heizung` | `heizung.ts` – Asche-Leerungen, Schnitzel-Bunker/Lager, Kessel- und Abgasfühler-Reinigungen, Asche-Prognose | Workers KV |
 | `/pumpwerk` | `pumpwerk.ts` – Pumpwerk-Ereignisse der Bridge | D1 (SQLite) |
 | `/geraete` | `geraete.ts` – Geräte-Zähler | Workers KV |
-| `/wallbox` | `wallbox.ts` – Reserveleistung der Wallbox und Vorrang Boiler/Auto per App (neu, kein Val-Town-Vorgänger) | D1 (SQLite) |
+| `/wallbox` | `wallbox.ts` – Reserveleistung der Wallbox, Vorrang Boiler/Auto und Ladeziel an der Wallbox per App (neu, kein Val-Town-Vorgänger) | D1 (SQLite) |
 | `/prognose` | `prognose.ts` + `morgens.ts` – PV-Morgenprognose (Zeitplan 04–08 UTC stündlich) | Workers KV |
 | `/waechter` | `waechter.ts` – E-Mail bei Störungen (Cron alle 30 min; `POST /waechter` mit Token ist ein Probelauf) | Workers KV |
 | `/import` | – einmalige Übernahme der Daten von Val Town (abgeschlossen) | – |
@@ -408,6 +408,11 @@ die Auswahl **Letzte 12 Monate** oder ein Jahr. Oben steht der laufende Monat un
   Netzstrom. Ist die Reserve negativ gestellt (bewusst mit Netzstrom laden), zählt höchstens PV − Boiler (Kanäle 172430
   Feld 1 und 502977 Feld 3). Integriert wie «Geladene Menge» (Trapez, Lücken unter 2 h). Die Grundlast des Hauses steckt nur
   so weit drin, wie die Reserve sie abdeckt.
+- **Ladeziel an der Wallbox:** Im Tab Wallbox (Kachel «Ladeziel an der Wallbox»: Schieber 30–100 %, feste Werte 50 / 80 / 100 %, «Aus»;
+  auch von unterwegs: Dashboard → `POST /wallbox` mit `{ "ladeziel": "aus" | 30…100 }` → HausBroker-Bridge → MQTT
+  `haus/wallbox/ladeziel_soll`). Hat das Auto den Ladezustand erreicht (Tibber-Poller, alle 5 min), gibt die Wallbox 0 A vor. Das Ziel
+  im Auto selbst wird nicht verändert (VW lässt fremde Programme nicht mehr zu) und muss höher stehen; ohne aktuellen Ladezustand
+  lädt die Wallbox ohne Grenze. Die Kachel zeigt, womit die Wallbox rechnet (`offen`, `erreicht`, `kein_wert`).
 - **Vorrang Boiler/Auto:** Im Tab Wallbox (Kachel «Vorrang PV-Strom», auch von unterwegs: Dashboard → `POST /wallbox` mit
   `{ "vorrang": "boiler" | "auto" }` → HausBroker-Bridge → MQTT `haus/prioritaet`; die Kachel zeigt, ob Boiler und Wallbox es
   übernommen haben) oder auf der Pi-Seite ([HausBroker](https://github.com/GrosjHOME/HausBroker)) lässt sich auf «Auto zuerst»

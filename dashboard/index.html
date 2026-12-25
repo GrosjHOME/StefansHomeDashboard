@@ -2249,7 +2249,7 @@ RESERVE.zeichnen=function(){ var g=function(id){ return document.getElementById(
   var a=document.activeElement, r=g("rs-regler"), z=g("rs-zahl");
   if(a!==r && a!==z && !RESERVE._ediert){ var kw=(soll==="poti" ? (ist && typeof ist.w==="number" ? ist.w : 0) : soll)/1000;
     kw=Math.max(-RESERVE.MAX_KW, Math.min(RESERVE.MAX_KW, kw)); r.value=z.value=kw.toFixed(1); }
-  RESERVE.knoepfe(); VORRANG.zeichnen(); };
+  RESERVE.knoepfe(); VORRANG.zeichnen(); LADEZIEL.zeichnen(); };
 // Gruener Rahmen nur beim angewaehlten Wert: fester Wert bzw. "Zurueck auf Poti", wenn er gerade gilt. "Setzen" nur aktiv (und gruen),
 // solange am Schieber oder an der Zahl etwas verstellt ist; dann ist kein fester Wert angewaehlt.
 RESERVE.knoepfe=function(){ var d=RESERVE._d, soll=d ? d.soll : null, ed=!!RESERVE._ediert;
@@ -2265,7 +2265,8 @@ RESERVE.offen=function(){ var d=RESERVE._d; if(!d) return true;
   var ist=d.ist, soll=d.soll, v=d.vorrang;
   var res = ist && (soll==="poti" ? ist.quelle==="poti" : (ist.quelle==="app" && Math.abs(ist.w-soll)<=1));
   var vor = !v || (v.ist && v.ist.boiler===v.soll && v.ist.wallbox===v.soll);
-  return !(res && vor); };
+  var l=d.ladeziel, lz = !l || (l.ist && l.ist.ziel===l.soll);
+  return !(res && vor && lz); };
 RESERVE.nachfassen=function(){ RESERVE._bis=Date.now()+180000; if(RESERVE._nf) return;
   RESERVE._nf=setInterval(function(){
     var stopp=function(){ clearInterval(RESERVE._nf); RESERVE._nf=null; };
@@ -2352,7 +2353,79 @@ VORRANG.panel={
     VORRANG.zeichnen(); },
   load:function(){}   // der Stand kommt mit RESERVE.laden()
 };
-var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([VORRANG.panel, RESERVE.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
+/* ================= Ladeziel an der Wallbox =================
+   Das Ziel im Auto laesst sich von hier nicht setzen (VW hat den Zugang fuer fremde Programme gesperrt). Stattdessen beendet die
+   Wallbox das Laden: hat das Auto den gewaehlten Ladezustand (vom Tibber-Poller, alle 5 min) erreicht, gibt sie 0 A vor.
+   Weg wie bei Reserve und Vorrang: Dashboard -> /wallbox (Feld "ladeziel": "aus" oder 30..100) -> HausBroker-Bridge ->
+   haus/wallbox/ladeziel_soll. Der Stand kommt mit RESERVE.laden() (RESERVE._d.ladeziel); ist.ziel / ist.status = womit die
+   Wallbox zuletzt gerechnet hat (status: aus | offen | erreicht | kein_wert). */
+var LADEZIEL={ MIN:30, MAX:100, VORGABEN:[50,80,100],
+  STATUS:{ offen:"Ziel noch nicht erreicht, Laden frei", erreicht:"Ziel erreicht, die Wallbox gibt 0 A vor", kein_wert:"kein aktueller Ladezustand vom Auto – lädt ohne Grenze" } };
+// Ladeziel, das zum Zeitpunkt tm (ms) galt: letzte Aenderung davor; null = aus oder unbekannt (vor der ersten Aenderung)
+LADEZIEL.zielAm=function(tm){ var l=RESERVE._d && RESERVE._d.ladeziel, v=l && l.verlauf, soll=null; if(!v) return null;
+  for(var i=0;i<v.length;i++){ if(Date.parse(v[i].zeit)<=tm) soll=v[i].soll; else break; }
+  return typeof soll==="number" ? soll : null; };
+LADEZIEL.text=function(v){ return v==="aus" ? "aus" : v+" %"; };
+LADEZIEL.zeichnen=function(){ var g=function(id){ return document.getElementById(id); }, st=g("lz-ist"); if(!st) return;
+  var d=RESERVE._d, l=d && d.ladeziel;
+  if(!l){ st.textContent = d ? "Der Worker kennt das Ladeziel noch nicht." : "–"; g("lz-soll").textContent=""; LADEZIEL.knoepfe(); return; }
+  var ist=l.ist;
+  if(ist && ist.ziel!==null){
+    var s=LADEZIEL.STATUS[ist.status], farbe = ist.status==="erreicht" ? "var(--green)" : ist.status==="kein_wert" ? "var(--amber)" : "";
+    st.innerHTML="Die Wallbox rechnet mit <b>"+(ist.ziel==="aus" ? "keinem Ladeziel" : ist.ziel+" %")+"</b>"+
+      (ist.ziel!=="aus" && s ? ' · <span'+(farbe ? ' style="color:'+farbe+'"' : "")+'>'+s+'</span>' : "")+' <span class="tag">'+RESERVE.alter(ist.zeit)+'</span>';
+  } else st.textContent="Die Wallbox hat noch nichts gemeldet.";
+  var uebernommen = ist && ist.ziel===l.soll, jung = ist && Date.now()-Date.parse(ist.zeit)<20*60000;
+  g("lz-soll").innerHTML="Gewünscht: <b>"+LADEZIEL.text(l.soll)+"</b> · "+
+    (uebernommen && jung ? '<span style="color:var(--green)">von der Wallbox übernommen</span>' :
+     uebernommen ? "zuletzt von der Wallbox übernommen" : '<span style="color:var(--amber)">wartet auf die Wallbox (Pi, Regelzyklus bis 1 min)</span>');
+  var a=document.activeElement, r=g("lz-regler"), z=g("lz-zahl");
+  if(a!==r && a!==z && !LADEZIEL._ediert && l.soll!=="aus"){ r.value=z.value=l.soll; }
+  LADEZIEL.knoepfe(); };
+// wie RESERVE.knoepfe: gruener Rahmen beim geltenden festen Wert bzw. "Aus"; "Setzen" nur, solange etwas verstellt ist
+LADEZIEL.knoepfe=function(){ var d=RESERVE._d, l=d && d.ladeziel, soll=l ? l.soll : null, ed=!!LADEZIEL._ediert;
+  document.querySelectorAll("button[data-lz]").forEach(function(b){ b.disabled=!l; b.classList.toggle("gewaehlt", !ed && Number(b.dataset.lz)===soll); });
+  var aus=document.getElementById("lz-aus"), st=document.getElementById("lz-setzen");
+  if(aus){ aus.disabled=!l; aus.classList.toggle("gewaehlt", !ed && soll==="aus"); }
+  if(st){ st.disabled=!ed || !l; st.classList.toggle("gewaehlt", ed && !!l); } };
+LADEZIEL.senden=function(wert){
+  var tok=lsGet("asche_token");
+  if(!tok){ tok=prompt("Token für das Setzen (einmalig je Gerät, gleich wie bei Asche und Schnitzel):"); if(!tok) return Promise.reject(new Error("abgebrochen")); lsSet("asche_token",tok); }
+  return fetch(RESERVE.URL,{method:"POST", headers:{"Content-Type":"application/json","X-Asche-Token":tok}, body:JSON.stringify({ladeziel:wert})})
+    .then(function(r){ if(r.status===401){ try{ localStorage.removeItem("asche_token"); }catch(e){} throw new Error("Token falsch"); }
+      if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }); };
+LADEZIEL.panel={
+  reset:function(){ LADEZIEL._ediert=false; },
+  html:function(){ return '<div class="panel"><h2>🔋 Ladeziel an der Wallbox</h2>'+
+      '<div id="lz-ist" style="margin-bottom:4px">wird geladen…</div><div id="lz-soll" class="note" style="margin:0 0 10px"></div>'+
+      '<div style="display:flex;gap:10px;align-items:center;max-width:520px;margin-bottom:10px">'+
+        '<input id="lz-regler" type="range" min="'+LADEZIEL.MIN+'" max="'+LADEZIEL.MAX+'" step="1" value="80" style="flex:1" aria-label="Ladeziel in Prozent">'+
+        '<input id="lz-zahl" type="number" min="'+LADEZIEL.MIN+'" max="'+LADEZIEL.MAX+'" step="1" value="80" style="width:5.5em" aria-label="Ladeziel in Prozent"> <span>%</span></div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+
+        LADEZIEL.VORGABEN.map(function(v){ return '<button class="btn" data-lz="'+v+'">'+v+' %</button>'; }).join("")+
+        '<span style="flex:1"></span><button class="btn" id="lz-setzen" disabled>Setzen</button><button class="btn" id="lz-aus">Aus</button></div>'+
+      '<div class="note" id="lz-msg"></div>'+
+      '<details class="note as-info"><summary>So funktioniert es</summary>Hat das Auto den gewählten Ladezustand erreicht, gibt die <b>Wallbox 0 A</b> vor. Wieder geladen wird erst, wenn der Ladezustand 3 Prozentpunkte darunter liegt oder das Ziel erhöht bzw. ausgeschaltet wird. '+
+      'Das Ziel gilt <b>nur an dieser Wallbox</b> und immer, auch beim Laden mit Netzstrom. Das Ziel im Auto selbst bleibt unverändert und muss höher stehen (für 90 oder 100 % also im Auto entsprechend einstellen). '+
+      'Der Ladezustand kommt alle 5 Minuten über Tibber; das Laden endet darum etwas über dem Ziel (bei 11 kW rund 1,5 %). Fehlt ein aktueller Ladezustand länger als 20 Minuten, gilt das Ladeziel nicht und die Wallbox lädt ohne Grenze. '+
+      'Der Wunsch läuft über den Cloudflare Worker und die HausBroker-Bridge zur Wallbox; sie übernimmt ihn im nächsten Regelzyklus (höchstens 1 min).</details></div>'; },
+  bind:function(){ var g=function(id){ return document.getElementById(id); }, r=g("lz-regler"), z=g("lz-zahl"), m=g("lz-msg");
+    if(!r) return;
+    var meld=function(t,c){ m.textContent=t; m.style.color=c||""; };
+    r.addEventListener("input",function(){ LADEZIEL._ediert=true; z.value=r.value; LADEZIEL.knoepfe(); });
+    z.addEventListener("input",function(){ LADEZIEL._ediert=true; r.value=z.value; LADEZIEL.knoepfe(); });
+    var senden=function(wert){ meld("sende …"); LADEZIEL.senden(wert).then(function(d){ RESERVE._d=d; LADEZIEL._ediert=false; RESERVE.zeichnen(); RESERVE.nachfassen(); meld("Ladeziel «"+LADEZIEL.text(wert)+"» gesendet (bei der Wallbox in einigen Sekunden)."); })
+      .catch(function(e){ meld(e.message==="abgebrochen" ? "" : "Fehlgeschlagen: "+e.message, "var(--red)"); LADEZIEL.knoepfe(); }); };
+    var setze=function(p){ var n=Number(p);
+      if(String(p).trim()==="" || Math.round(n)!==n || n<LADEZIEL.MIN || n>LADEZIEL.MAX){ meld("Bitte eine ganze Zahl zwischen "+LADEZIEL.MIN+" und "+LADEZIEL.MAX+" % eingeben.", "var(--red)"); return; }
+      z.value=r.value=n; senden(n); };
+    g("lz-setzen").addEventListener("click",function(){ setze(z.value); });
+    g("lz-aus").addEventListener("click",function(){ LADEZIEL._ediert=false; LADEZIEL.knoepfe(); senden("aus"); });
+    document.querySelectorAll("button[data-lz]").forEach(function(b){ b.addEventListener("click",function(){ LADEZIEL._ediert=false; LADEZIEL.knoepfe(); setze(b.dataset.lz); }); });
+    LADEZIEL.zeichnen(); },
+  load:function(){}   // der Stand kommt mit RESERVE.laden()
+};
+var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:extraKombi([VORRANG.panel, RESERVE.panel, LADEZIEL.panel, LADEN.panel]), hauptFeld:"field8",   // field8 = Fahrzeugstatus: steht in jedem Eintrag der Steuerung, nie im stuendlichen HSH-Eintrag
   // Zwei Quellen getrennt: Wallbox live (Kanal 172228, Minutentakt) und Auto (ID.3 via
   // Tibber Data API, GitHub-Actions-Poller, Kanal 3514838) - mit eigener Aktualitaet.
   sections:[
@@ -2402,7 +2475,10 @@ var WALLBOX=simpleView({ channel:172228, icon:"🚗", title:"Wallbox", extra:ext
     // Ladezustand + Ziel (%, links) und Reichweite (km, rechte Achse ab 0)
     {title:"ID.3 – Ladezustand &amp; Reichweite", unit:"%", yMax:100, unit2:"km", zero2:true,
       lines:[{channel:3514838,field:"field1",label:"Ladezustand",color:"var(--green)",dec:0,fill:true},
-             {channel:3514838,field:"field4",label:"Ziel",color:"var(--blue)",dec:0,dash:true},
+             {channel:3514838,field:"field4",label:"Ziel im Auto",color:"var(--blue)",dec:0,dash:true},
+             // Ladeziel an der Wallbox (aus der App): Verlauf der Aenderungen vom Worker, "aus" = keine Linie
+             {channel:3514838,label:"Ladeziel Wallbox",color:"var(--red)",dec:0,dash:true,width:1.5,
+               calc:function(x){ return LADEZIEL.zielAm(Date.parse(x.created_at)); },fmt:function(v){ return "Ladeziel Wallbox "+v+" %"; }},
              {channel:3514838,field:"field2",label:"Reichweite",color:"var(--amber)",dec:0,axis:"right"}]}
   ]});
 
