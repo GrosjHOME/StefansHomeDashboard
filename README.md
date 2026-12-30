@@ -410,7 +410,7 @@ die Auswahl **Letzte 12 Monate** oder ein Jahr. Oben steht der laufende Monat un
   so weit drin, wie die Reserve sie abdeckt.
 - **Ladeziel an der Wallbox:** Im Tab Wallbox (Kachel «Ladeziel an der Wallbox»: Schieber 30–100 %, feste Werte 50 / 80 / 100 %, «Aus»;
   auch von unterwegs: Dashboard → `POST /wallbox` mit `{ "ladeziel": "aus" | 30…100 }` → HausBroker-Bridge → MQTT
-  `haus/wallbox/ladeziel_soll`). Hat das Auto den Ladezustand erreicht (Tibber-Poller, alle 5 min), gibt die Wallbox 0 A vor. Das Ziel
+  `haus/wallbox/ladeziel_soll`). Hat das Auto den Ladezustand erreicht (Tibber-Poller, alle 5 min), gibt die Wallbox 0 A vor (ausser bei 100 %: dann begrenzt die Wallbox nicht, das Auto beendet das Laden selbst). Das Ziel
   im Auto selbst wird nicht verändert (VW lässt fremde Programme nicht mehr zu) und muss höher stehen; ohne aktuellen Ladezustand
   lädt die Wallbox ohne Grenze. Die Kachel zeigt, womit die Wallbox rechnet (`offen`, `erreicht`, `kein_wert`).
 - **Vorrang Boiler/Auto:** Im Tab Wallbox (Kachel «Vorrang PV-Strom», auch von unterwegs: Dashboard → `POST /wallbox` mit

@@ -2371,7 +2371,7 @@ LADEZIEL.zeichnen=function(){ var g=function(id){ return document.getElementById
   if(!l){ st.textContent = d ? "Der Worker kennt das Ladeziel noch nicht." : "–"; g("lz-soll").textContent=""; LADEZIEL.knoepfe(); return; }
   var ist=l.ist;
   if(ist && ist.ziel!==null){
-    var s=LADEZIEL.STATUS[ist.status], farbe = ist.status==="erreicht" ? "var(--green)" : ist.status==="kein_wert" ? "var(--amber)" : "";
+    var s = ist.ziel===LADEZIEL.MAX && ist.status==="offen" ? "bei 100 % begrenzt die Wallbox nicht, das Auto beendet das Laden selbst" : LADEZIEL.STATUS[ist.status], farbe = ist.status==="erreicht" ? "var(--green)" : ist.status==="kein_wert" ? "var(--amber)" : "";
     st.innerHTML="Die Wallbox rechnet mit <b>"+(ist.ziel==="aus" ? "keinem Ladeziel" : ist.ziel+" %")+"</b>"+
       (ist.ziel!=="aus" && s ? ' · <span'+(farbe ? ' style="color:'+farbe+'"' : "")+'>'+s+'</span>' : "")+' <span class="tag">'+RESERVE.alter(ist.zeit)+'</span>';
   } else st.textContent="Die Wallbox hat noch nichts gemeldet.";
@@ -2405,7 +2405,7 @@ LADEZIEL.panel={
         LADEZIEL.VORGABEN.map(function(v){ return '<button class="btn" data-lz="'+v+'">'+v+' %</button>'; }).join("")+
         '<span style="flex:1"></span><button class="btn" id="lz-setzen" disabled>Setzen</button><button class="btn" id="lz-aus">Aus</button></div>'+
       '<div class="note" id="lz-msg"></div>'+
-      '<details class="note as-info"><summary>So funktioniert es</summary>Hat das Auto den gewählten Ladezustand erreicht, gibt die <b>Wallbox 0 A</b> vor. Wieder geladen wird erst, wenn der Ladezustand 3 Prozentpunkte darunter liegt oder das Ziel erhöht bzw. ausgeschaltet wird. '+
+      '<details class="note as-info"><summary>So funktioniert es</summary>Hat das Auto den gewählten Ladezustand erreicht, gibt die <b>Wallbox 0 A</b> vor. Wieder geladen wird erst, wenn der Ladezustand 3 Prozentpunkte darunter liegt oder das Ziel erhöht bzw. ausgeschaltet wird. <b>Bei 100 % begrenzt die Wallbox nicht:</b> Das Auto beendet das Laden selbst (letzte Ladephase und Zellenausgleich laufen fertig, Strom für die Standklimatisierung bleibt). '+
       'Das Ziel gilt <b>nur an dieser Wallbox</b> und immer, auch beim Laden mit Netzstrom. Das Ziel im Auto selbst bleibt unverändert und muss höher stehen (für 90 oder 100 % also im Auto entsprechend einstellen). '+
       'Der Ladezustand kommt alle 5 Minuten über Tibber; das Laden endet darum etwas über dem Ziel (bei 11 kW rund 1,5 %). Fehlt ein aktueller Ladezustand länger als 20 Minuten, gilt das Ladeziel nicht und die Wallbox lädt ohne Grenze. '+
       'Der Wunsch läuft über den Cloudflare Worker und die HausBroker-Bridge zur Wallbox; sie übernimmt ihn im nächsten Regelzyklus (höchstens 1 min).</details></div>'; },
